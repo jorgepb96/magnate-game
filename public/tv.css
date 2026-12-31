@@ -97,3 +97,8 @@ nav { display: flex; gap: 22px; }
 
 .qr { width: 330px; height: 330px; border-radius: 18px; flex: none; display: block; }
 .rulepage.back > div { display: flex; gap: 48px; align-items: center; }
+/* Teles modestas: las sombras muy difuminadas costaban un tirón cada vez que aparece un panel */
+.low .pop, .low .pop .gcard { box-shadow: 0 12px 0 rgba(0, 0, 0, .35); } .low .pop.bare { box-shadow: none; }
+.low .pop .gcard.good { box-shadow: 0 0 0 9px #6fdca4; } .low .pop .gcard.bad { box-shadow: 0 0 0 9px #ff6a4a; }
+.low .seat { box-shadow: inset 0 0 0 4px rgba(255, 255, 255, .28); } .low .seat.on { box-shadow: 0 0 0 7px var(--yellow); } .low .seat { contain: layout style; }
+.low .seat img, .low .crown, .low .place img { filter: none; } .low #banner div { text-shadow: 0 6px 0 var(--b2), 0 12px 0 var(--ink); }

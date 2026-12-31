@@ -1,13 +1,13 @@
 # App para Android TV y Google TV
 
-La app está en `android-tv/`. Abre `/tv` a pantalla completa y necesita el servidor en marcha: la partida sigue alojada en él.
+La app está en `android-tv/`. Es independiente: la tele aloja la partida y los móviles se conectan a ella por el wifi. No hace falta servidor, Docker ni internet.
 
 ## Compilar
 
-Solo hace falta Docker (y Node, si faltan las dependencias). Se le pasa la dirección del servidor, que queda guardada en la app:
+Solo hace falta Docker (y Node, si faltan las dependencias). La app lleva dentro el juego completo:
 
 ```bash
-./android-tv/compilar.sh http://192.168.1.50:8080
+./android-tv/compilar.sh
 ```
 
 El resultado es `android-tv/out/magnate-tv.apk`. Al lado queda `firma.jks`, la clave que lo firma: guárdala, porque sin ella hay que desinstalar la app para poder actualizarla. Ninguno de los dos se sube a git.
@@ -22,28 +22,40 @@ Cuando termines, puedes volver a desactivar la depuración.
 
 ## Uso
 
+- Los móviles escanean el QR de la tele. La dirección es la de la propia tele, normalmente en el puerto 8383. Tienen que estar en el mismo wifi.
 - Atrás abre y cierra el menú; en la portada, sale de la app.
-- Mantener Atrás pulsado permite cambiar la dirección del servidor.
-- Si el servidor no responde, lo dice y reintenta cada 5 segundos.
-- La pantalla no se apaga durante la partida y el sonido no espera a la primera pulsación.
-- El juego se actualiza en el servidor: solo hay que recompilar la app si cambia ella misma.
-
-Probada en un Google TV con Android 14 y gráfica Mali-G52: 30 imágenes por segundo con el modo ligero, que se activa solo. `magnate.scene.bench()` da el coste por fotograma.
+- Las salas se guardan en la tele. Si se cierra la app o se apaga la tele, la partida se corta y se recupera al volver a abrirla.
+- Las salas de la app y las del servidor Docker son distintas: no se pasan de un sitio a otro.
+- Para recibir mejoras del juego hay que recompilar e instalar encima; las partidas se conservan.
 
 ## Lo que ya está preparado
 
 - Lienzo de 1920×1080 que se escala entero, con márgenes para el recorte de los bordes.
 - Todo se maneja con flechas, Intro y Atrás (`GoBack`/`Escape`).
-- Modo ligero automático en Android: texturas y sombras menores, 30 fps y sin redibujar en reposo.
-- Fuentes, sonidos y three.js salen del servidor: no hace falta internet.
+- Modo ligero automático en Android: texturas y sombras menores, tope de 30 fps si la gráfica no da para más y sin redibujar en reposo.
+- Fuentes, sonidos y three.js van dentro de la app.
 - La tele recupera la sala si se cierra o se corta la red.
+
+## Nitidez y fluidez
+
+Probada en un Google TV 4K con Android 14 y gráfica Mali-G52: unas 47 imágenes por segundo jugando.
+
+La nitidez se ajusta sola. Al arrancar se mide la resolución que concede la tele y lo que tarda su gráfica: el tablero se dibuja más ligero mientras algo se mueve y, al quedarse quieto, hasta al doble de la resolución real para afinar las letras. Muchas teles 4K, como esa, dibujan todas las apps a 1920×1080.
+
+`adb logcat -s MAGNATE` muestra lo elegido, y `DEPURAR=1 ./android-tv/compilar.sh` crea una versión que se puede inspeccionar desde Chrome.
 
 ## Sin servidor aparte
 
-`src/engine` no depende de Node. Si más adelante la tele debe alojar la partida, basta con reescribir `src/server` (salas y WebSocket) en Kotlin o con un Node embebido, y conservar motor, tele y mando.
+`src/engine`, `src/server/rooms.js` y `src/server/protocol.js` son los mismos en Docker y en la app. Solo cambia lo que los rodea:
+
+| Pieza | Docker | App |
+| --- | --- | --- |
+| Azar y guardado | `src/server/platform.js` | `android-tv/web/platform.js` y `Host.java` |
+| Web y WebSocket | `src/server/index.js` | `Server.java` |
+| Dónde corren las reglas | Node | Un WebView oculto (`android-tv/web/host.js`) |
+
+`node android-tv/prueba/probar.mjs` prueba ese servidor sin tele: juega por red con cuatro jugadores, cortes de conexión y mensajes defectuosos.
 
 ## Voz
 
-La app lee con la voz de Android de la propia tele (`Voice.java`), y se puede elegir otra en Sonido y voz. En un navegador de tele sin voces se usa la de reserva:
-
-El WebView de Android no siempre ofrece `speechSynthesis`. Sin voces, la tele pide `/voz.wav` al servidor, que habla con espeak-ng.
+La app lee con la voz de Android de la propia tele (`Voice.java`), y se puede elegir otra en Sonido y voz. Los navegadores de tele sin voces usan la de reserva del servidor Docker (espeak-ng).

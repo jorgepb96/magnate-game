@@ -11,9 +11,8 @@ f=TTFont('node_modules/@fontsource/bungee/files/bungee-latin-400-normal.woff2');
 fc-cache -f
 rsvg-convert -w 640 -h 360 android-tv/banner.svg -o "$W/res/drawable-xhdpi/banner.png"
 rsvg-convert -w 192 -h 192 public/favicon.svg -o "$W/res/drawable-xhdpi/icon.png"
-case "${SERVER:-}" in ''|http://*|https://*) ;; *) echo 'SERVER debe empezar por http://'; exit 1;; esac
-printf '<?xml version="1.0" encoding="utf-8"?>\n<resources><string name="server" translatable="false">%s</string></resources>\n' "${SERVER:-}" > "$W/res/values/server.xml"
-aapt package -f -m -J "$W/gen" -S "$W/res" -M android-tv/AndroidManifest.xml -I "$JAR" -F "$W/base.apk"
+python3 android-tv/recursos.py "$W/assets/www"
+aapt package ${DEPURAR:+--debug-mode} -f -m -J "$W/gen" -S "$W/res" -M android-tv/AndroidManifest.xml -I "$JAR" -A "$W/assets" -F "$W/base.apk"
 javac -nowarn -Xlint:-options -encoding UTF-8 -source 8 -target 8 -bootclasspath "$JAR" -d "$W/cls" $(find android-tv/src "$W/gen" -name '*.java')
 dalvik-exchange --dex --output="$W/classes.dex" "$W/cls"
 (cd "$W" && aapt add base.apk classes.dex >/dev/null)

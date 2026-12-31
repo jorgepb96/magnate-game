@@ -56,7 +56,7 @@ export async function createScene(host, { low = false } = {}) {
   const scene = new THREE.Scene();
   scene.background = new THREE.Color('#1D110B');
   const camera = new THREE.PerspectiveCamera(30, 16 / 9, 1, 120);
-  const aniso = min(low ? 4 : 16, renderer.capabilities.getMaxAnisotropy());
+  const aniso = min(low ? 8 : 16, renderer.capabilities.getMaxAnisotropy());
   const texOf = (c) => { const t = new THREE.CanvasTexture(c); t.colorSpace = THREE.SRGBColorSpace; t.anisotropy = aniso; return t; };
 
   // ---------- luz: lámpara cálida sobre la mesa y reflejos de estudio ----------
@@ -169,7 +169,7 @@ export async function createScene(host, { low = false } = {}) {
     flat(w, d, std('#FFFFFF', { map: texOf(c), roughness: 0.22 }), 0, TOP - 0.012, 0);
   }
 
-  const PX = low ? 200 : 320;
+  const PX = low ? 280 : 320;
   const cells = BOARD.map((_, i) => {
     const r = cellRect(i);
     const [c, g] = canvas(round(r.w * PX), round(r.d * PX));
@@ -220,21 +220,21 @@ export async function createScene(host, { low = false } = {}) {
         const ic = b.type === 'tax' ? (b.amount === 100 ? 'lujo' : 'impuesto') : b.deck;
         if (vertical) {
           paint(g, ICONS[ic], 24, cx - 120, h * 0.12, 240, col);
-          fitText(g, b.type === 'card' ? b.name.toUpperCase() : b.name, cx, h * 0.66, fw - 40, 3, b.type === 'card' ? 100 : 76, b.type === 'card' ? { family: 'Bungee', weight: 400, color: col } : {});
+          fitText(g, b.type === 'card' ? b.name.toUpperCase() : b.name, cx, h * 0.66, fw - 40, 3, b.type === 'card' ? 104 : 74, b.type === 'card' ? { family: 'Bungee', weight: 400, color: col } : {});
         } else {
           paint(g, ICONS[ic], 24, 50, h / 2 - 95, 190, col);
-          fitText(g, b.type === 'card' ? b.name.toUpperCase() : b.name, 440, h / 2, 360, 2, b.type === 'card' ? 96 : 72, b.type === 'card' ? { family: 'Bungee', weight: 400, color: col } : {});
+          fitText(g, b.type === 'card' ? b.name.toUpperCase() : b.name, 440, h / 2, 360, 2, b.type === 'card' ? 100 : 72, b.type === 'card' ? { family: 'Bungee', weight: 400, color: col } : {});
         }
-        if (b.type === 'tax') fitText(g, money(b.amount), cx, h * 0.89, fw, 1, 78, { weight: 850 });
+        if (b.type === 'tax') fitText(g, money(b.amount), cx, h * 0.89, fw, 1, 90, { weight: 850 });
       } else {
         const foot = vertical ? 128 : 104;
-        fitText(g, b.name, cx, y + (fh - foot) / 2 + 6, fw - 36, vertical ? 3 : 2, vertical ? 86 : 80);
+        fitText(g, b.name, cx, y + (fh - foot) / 2 + 6, fw - 22, vertical ? 3 : 2, vertical ? 98 : 88);
         const fy = y + fh - foot;
         if (own?.owner) {
           g.fillStyle = own.mortgaged ? '#6C706E' : own.color; g.fillRect(x, fy, fw, foot);
           paint(g, FIGURE_PATHS[own.figure], 48, x + 18, fy + foot / 2 - 42, 84, '#FFFFFF');
-          fitText(g, own.mortgaged ? 'Hipoteca' : own.rent, x + 100 + (fw - 110) / 2, fy + foot / 2 + 4, fw - 130, 1, 80, { color: '#FFFFFF', weight: 850 });
-        } else fitText(g, money(b.price), cx, fy + foot / 2, fw, 1, 80, { weight: 850 });
+          fitText(g, own.mortgaged ? 'Hipoteca' : own.rent, x + 100 + (fw - 110) / 2, fy + foot / 2 + 4, fw - 116, 1, 92, { color: '#FFFFFF', weight: 850 });
+        } else fitText(g, money(b.price), cx, fy + foot / 2, fw, 1, 94, { weight: 850 });
       }
     }
     g.strokeStyle = INK; g.lineWidth = 7; g.strokeRect(0, 0, w, h);
@@ -567,10 +567,10 @@ export async function createScene(host, { low = false } = {}) {
       tweens.add(o); fn(ease(0));
     });
   }
-  let last = performance.now(); let activeId = null; let lost = false; let dirty = 5;
+  let last = performance.now(); let activeId = null; let lost = false; let dirty = 5; let gap = 0; // en modo ligero, 30 si la gráfica no llega a más
   function frame(now) {
     requestAnimationFrame(frame);
-    if (lost || (low && now - last < 30)) return;
+    if (lost || (low && now - last < gap)) return;
     const dt = min(0.1, (now - last) / 1000); last = now;
     for (const o of [...tweens]) { const t = (now - o.t0) / o.ms; if (t >= 1) o.done(); else if (t >= 0) o.fn(t); }
     orbit = orbiting ? orbit + dt * 0.07 : orbit * Math.exp(-dt * 2.5);
@@ -585,13 +585,48 @@ export async function createScene(host, { low = false } = {}) {
     const spinning = !low && [...tokens.values()].some((t) => t.o.getObjectByName('aspas'));
     renderer.shadowMap.needsUpdate = tweens.size > 0 || dirty > 0 || spinning;
     const x0 = cur.x + cur.z + cur.k; aim(dt);
-    if (!low || moving || Math.abs(cur.x + cur.z + cur.k - x0) > 1e-4) renderer.render(scene, camera);
+    if (!low) return renderer.render(scene, camera);
+    if (moving || Math.abs(cur.x + cur.z + cur.k - x0) > 1e-4) { if (sharp) detail(false); else if (tuned) pace(now - drawn); drawn = still = now; renderer.render(scene, camera); }
+    else if (!sharp && now - still > 600) { if (!tuned) tune(); detail(true); renderer.shadowMap.needsUpdate = true; renderer.render(scene, camera); }
+    return undefined;
   }
   const ring = mesh(new THREE.RingGeometry(0.38, 0.5, 48), new THREE.MeshBasicMaterial({ color: YELLOW }), 0, TOP, 0, scene);
   ring.rotation.x = -PI / 2; ring.castShadow = false; ring.visible = false;
   renderer.domElement.addEventListener('webglcontextlost', (e) => { e.preventDefault(); lost = true; });
   renderer.domElement.addEventListener('webglcontextrestored', () => location.reload());
-  function resize(w, h) { renderer.setPixelRatio(low ? min(devicePixelRatio, Math.max(1, 1280 / w)) : min(2, devicePixelRatio)); renderer.setSize(w, h, false); dirty = 5; }
+  // Nitidez automática en modo ligero. La tele dice cuántos píxeles concede (native) y se mide cuánto tarda su gráfica:
+  // en movimiento, la mayor anchura que aguanta 30 fps; quieto, hasta el doble de la real, que al reducirse afina las letras.
+  let wide = 1920; let sharp = false; let still = 0; let drawn = 0; let native = 1920; let steps = [1280]; let fast = 1280; let best = 1920; let tuned = false; let slow = 0;
+  const setWidth = (px) => renderer.setPixelRatio((px + 0.01) / wide);
+  function detail(on) { sharp = on; if (low) setWidth(on ? best : fast); else renderer.setPixelRatio(min(2, devicePixelRatio)); }
+  function tune() {
+    tuned = true;
+    const gl = renderer.getContext(); const px = new Uint8Array(4); const most = min(4096, gl.getParameter(gl.MAX_RENDERBUFFER_SIZE), renderer.capabilities.maxTextureSize);
+    const cost = (w) => {
+      setWidth(w); let t = 0;
+      for (let k = 0; k < 4; k++) { if (k === 1) t = performance.now(); renderer.shadowMap.needsUpdate = true; renderer.render(scene, camera); gl.readPixels(0, 0, 1, 1, gl.RGBA, gl.UNSIGNED_BYTE, px); }
+      return Math.round((performance.now() - t) / 3);
+    };
+    const seen = {}; steps = []; best = min(native, 1920);
+    for (const w of [...new Set([1280, 1600, 1920, 2560, native, native * 2])].sort((x, y) => x - y)) {
+      if (w > most || (w > native && w !== native * 2)) continue;
+      const ms = seen[w] = cost(w);
+      if (w <= native && (ms <= 26 || !steps.length)) steps.push(w);
+      if (w >= native && ms <= 220) best = w;
+      if (ms > 220) break;
+    }
+    if (!steps.length) steps = [native];
+    fast = steps.at(-1);
+    console.info(`MAGNATE nitidez: pantalla ${native}, en movimiento ${fast}, quieto ${best}, ms ${JSON.stringify(seen)}`);
+  }
+  // Si aun así va a tirones, baja un escalón
+  function pace(ms) {
+    if (ms > 400) return; // venía de estar quieto
+    slow = ms > (gap ? 48 : 28) ? slow + 1 : Math.max(0, slow - 0.5);
+    if (slow < 40) return;
+    if (!gap) { gap = 30; slow = 0; console.info('MAGNATE nitidez: tope de 30 por segundo'); } else if (steps.length > 1) { steps.pop(); fast = steps.at(-1); slow = 0; detail(false); console.info(`MAGNATE nitidez: baja a ${fast} en movimiento`); }
+  }
+  function resize(w, h) { wide = w; native = round(w * devicePixelRatio); if (!tuned) { best = native; fast = min(native, 1280); } tuned = false; detail(false); renderer.setSize(w, h, false); dirty = 5; }
 
   const hooks = {};
   // Pone la escena exactamente en el estado dado

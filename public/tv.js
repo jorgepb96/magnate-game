@@ -20,6 +20,7 @@ function weak() {
   return /Mali|Adreno|PowerVR|Vivante|VideoCore/i.test(gpu);
 }
 const low = params.get('calidad') === 'baja' || (params.get('calidad') !== 'alta' && weak());
+document.body.classList.toggle('low', low);
 let scene = null; let net; let code = params.get('sala') ?? store.get('magnate-tv');
 let shown = null; let joinUrl = ''; let ready = false; const queue = []; let running = false;
 
@@ -74,8 +75,15 @@ function seats(room) {
   };
   // Sentados alrededor de la mesa en el sentido del juego: baja por la derecha y sube por la izquierda
   const ps = (g?.players ?? []).map(html); const r = Math.floor(n / 2);
-  $('right').innerHTML = ps.slice(1, 1 + r).join('');
-  $('left').innerHTML = [ps[0], ...ps.slice(1 + r).reverse()].join('');
+  fill($('right'), ps.slice(1, 1 + r)); fill($('left'), n ? [ps[0], ...ps.slice(1 + r).reverse()] : []);
+}
+// Solo se rehace el marcador que cambia: rehacerlos todos era un tirón en las teles modestas
+function fill(box, list) {
+  if (box.children.length !== list.length) box.innerHTML = list.join('');
+  list.forEach((h, k) => {
+    if (box.children[k].made === h) return;
+    const t = document.createElement('template'); t.innerHTML = h; t.content.firstElementChild.made = h; box.children[k].replaceWith(t.content);
+  });
 }
 function bump(id, delta) {
   const el = $(`s-${id}`); if (!el) return;

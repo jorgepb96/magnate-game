@@ -1,15 +1,13 @@
 // Salas: asientos, conexiones, relojes y guardado. Las reglas están en src/engine.
-import { randomBytes, randomInt, timingSafeEqual } from 'node:crypto';
-import { mkdir, readFile, readdir, rename, rm, writeFile } from 'node:fs/promises';
-import path from 'node:path';
 import { FIGURES, RULES } from '../engine/board.js';
 import { apply, createGame, GameError, publicView, timerKey } from '../engine/engine.js';
 import { waitingOn } from '../engine/rules.js';
 import { totalMs } from '../engine/timing.js';
+import { hex, int, openStore, same } from './platform.js';
 
 export const AWAY = { skip: 15e3, host: 60e3 }; // cuánto se espera antes de seguir sin alguien o de prestar el mando de la sala
 const LETTERS = 'BCDFGHJKLMNPQRSTVWXZ'; // sin vocales: ni confusiones ni palabras
-const fair = () => randomInt(2 ** 32) / 2 ** 32;
+const fair = () => int(2 ** 32) / 2 ** 32;
 export const SOUND = { sfx: true, voice: true, cards: true, dice: true, plays: true };
 const AUTO_END = [0, 3, 5, 10]; // segundos tras los que el turno pasa solo; 0, nunca
 const TIME_LIMITS = [0, 60, 90, 120];
@@ -21,7 +19,6 @@ export const IDLE = {
   over: { away: 2 * HOUR, idle: 12 * HOUR }, playing: { away: 48 * HOUR, idle: 48 * HOUR },
 };
 const stage = (r) => (r.game ? (r.game.phase === 'over' ? 'over' : 'playing') : r.players.length ? 'lobby' : 'empty');
-const same = (a, b) => typeof a === 'string' && a.length === b.length && timingSafeEqual(Buffer.from(a), Buffer.from(b));
 const bad = (m) => { throw new GameError(m); };
 
 export class Rooms {
@@ -30,16 +27,15 @@ export class Rooms {
   }
 
   async load() {
-    await mkdir(this.dataDir, { recursive: true });
-    for (const f of await readdir(this.dataDir)) {
-      if (!/^[A-Z]{4}\.json$/.test(f)) continue;
+    this.store = await openStore(this.dataDir);
+    for (const code of await this.store.list()) {
       try {
-        const saved = JSON.parse(await readFile(path.join(this.dataDir, f), 'utf8'));
+        const saved = JSON.parse(await this.store.read(code));
         const room = { sound: { ...SOUND }, autoEnd: 0, ...saved, sockets: new Set(), skip: new Set(), gone: {} };
         for (const p of room.players) room.gone[p.id] = Date.now();
         this.rooms.set(room.code, room);
         this.arm(room);
-      } catch (e) { console.error(`No se pudo recuperar la sala ${f}:`, e.message); }
+      } catch (e) { console.error(`No se pudo recuperar la sala ${code}:`, e.message); }
     }
   }
 
@@ -57,7 +53,7 @@ export class Rooms {
     this.rooms.delete(room.code);
     for (const c of room.sockets) { c.room = null; c.pid = null; c.send({ t: 'closed', code: room.code, msg }); }
     room.sockets.clear();
-    this.queue(room.code, () => rm(path.join(this.dataDir, `${room.code}.json`), { force: true }))
+    this.queue(room.code, () => this.store.remove(room.code))
       .then(() => { if (!this.rooms.has(room.code)) this.writes.delete(room.code); });
   }
   // La lista sirve para retomar o limpiar salas desde la tele: nunca lleva secretos
@@ -77,7 +73,7 @@ export class Rooms {
     this.shut(room, 'La sala se ha cerrado.');
   }
 
-  // Escrituras en serie por sala y con rename: un corte de luz no deja un JSON a medias
+  // Escrituras en serie por sala
   queue(code, job) {
     const p = (this.writes.get(code) ?? Promise.resolve()).then(job)
       .catch((e) => console.error(`Error al guardar la sala ${code}:`, e.message));
@@ -88,15 +84,14 @@ export class Rooms {
     room.touched = Date.now();
     const { code, players, host, limit, autoEnd, sound, game, endsAt, touched } = room;
     const json = JSON.stringify({ code, players, host, limit, autoEnd, sound, game, endsAt, touched });
-    const file = path.join(this.dataDir, `${code}.json`);
-    this.queue(code, async () => { await writeFile(`${file}.tmp`, json); await rename(`${file}.tmp`, file); });
+    this.queue(code, () => this.store.write(code, json));
   }
 
   create() {
     this.sweep();
     if (this.rooms.size >= this.maxRooms) bad('Hay demasiadas salas abiertas en este servidor.');
     let code;
-    do code = Array.from({ length: 4 }, () => LETTERS[randomInt(LETTERS.length)]).join(''); while (this.rooms.has(code));
+    do code = Array.from({ length: 4 }, () => LETTERS[int(LETTERS.length)]).join(''); while (this.rooms.has(code));
     const room = { code, players: [], host: null, limit: 0, autoEnd: 0, sound: { ...SOUND }, game: null, endsAt: null, sockets: new Set(), skip: new Set(), gone: {} };
     this.rooms.set(code, room);
     this.save(room);
@@ -126,7 +121,7 @@ export class Rooms {
     room.sockets.delete(conn);
     if (pid && !this.online(room, pid)) {
       room.gone[pid] = Date.now();
-      if (pid === room.host) setTimeout(() => this.rooms.get(room.code) === room && this.broadcast(room), AWAY.host + 100).unref();
+      if (pid === room.host) setTimeout(() => this.rooms.get(room.code) === room && this.broadcast(room), AWAY.host + 100).unref?.();
     }
     room.leftAt = Date.now();
     conn.room = null;
@@ -141,7 +136,7 @@ export class Rooms {
       if (!p) bad('Ese asiento ya no existe.');
       if (claim) {
         if (this.online(room, id)) bad('Ese asiento está en uso.');
-        p.secret = randomBytes(16).toString('hex');
+        p.secret = hex(16);
         this.save(room);
       } else if (!same(secret, p.secret)) bad('Ese asiento ya no es tuyo.');
       this.attach(conn, room, p.id);
@@ -154,7 +149,7 @@ export class Rooms {
     if (room.players.some((p) => p.name.toLowerCase() === clean.toLowerCase())) bad('Ese nombre ya está cogido.');
     if (!FIGURES.some((f) => f.id === figure)) bad('Elige una figura.');
     if (room.players.some((p) => p.figure === figure)) bad('Esa figura ya está cogida.');
-    const p = { id: randomBytes(4).toString('hex'), secret: randomBytes(16).toString('hex'), name: clean, figure };
+    const p = { id: hex(4), secret: hex(16), name: clean, figure };
     room.players.push(p);
     room.host ??= p.id;
     this.save(room);

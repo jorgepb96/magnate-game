@@ -52,7 +52,7 @@ No hay un botón de Chromecast propio porque los navegadores lo reservan a pági
 
 ### Con la app para Android TV o Google TV
 
-`./android-tv/compilar.sh http://IP-DEL-SERVIDOR:PUERTO` crea una app instalable que abre el juego sin navegador ni Mac. Los pasos están en [docs/ANDROID_TV.md](docs/ANDROID_TV.md).
+`./android-tv/compilar.sh` crea una app instalable que lleva el juego entero: la tele aloja la partida y no hace falta servidor. Los pasos están en [docs/ANDROID_TV.md](docs/ANDROID_TV.md).
 
 ### Si alguien se desconecta
 

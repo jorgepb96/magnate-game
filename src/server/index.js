@@ -6,7 +6,7 @@ import path from 'node:path';
 import { fileURLToPath } from 'node:url';
 import QRCode from 'qrcode';
 import { WebSocketServer } from 'ws';
-import { GameError } from '../engine/engine.js';
+import { connect } from './protocol.js';
 import { Rooms } from './rooms.js';
 import { speak } from './voice.js';
 
@@ -94,39 +94,13 @@ export async function startServer({
   const wss = new WebSocketServer({ server, path: '/ws', maxPayload: 16 * 1024 });
   wss.on('connection', (ws, req) => {
     note('conecta', req);
-    const conn = {
-      room: null, pid: null,
-      sendRaw: (s) => ws.readyState === 1 && ws.send(s),
-      send: (o) => conn.sendRaw(JSON.stringify(o)),
-    };
-    conn.send({ t: 'hello', v: version });
-    let budget = burst;
+    const link = connect(rooms, (text) => ws.readyState === 1 && ws.send(text), { version, burst });
     ws.alive = true;
-    ws.refill = () => { budget = burst; };
+    ws.refill = link.refill;
     ws.on('pong', () => { ws.alive = true; });
     ws.on('error', () => ws.terminate());
-    ws.on('close', () => rooms.detach(conn));
-    ws.on('message', (data) => {
-      if (--budget < 0) return conn.send({ t: 'error', msg: 'Demasiado rápido: espera un momento.' });
-      let m;
-      try { m = JSON.parse(data); } catch { return; }
-      if (!m || typeof m !== 'object') return;
-      try {
-        if (m.t === 'ping') conn.send({ t: 'pong' });
-        else if (m.t === 'tv') rooms.attach(conn, m.code ? rooms.get(m.code) : rooms.create());
-        else if (m.t === 'peek') conn.send({ t: 'peek', room: rooms.view(rooms.get(m.code)) });
-        else if (m.t === 'join') conn.send({ t: 'joined', ...rooms.join(conn, m) });
-        else if (m.t === 'rooms') conn.send({ t: 'rooms', list: rooms.list() });
-        else if (m.t === 'close') { rooms.closeRoom(conn, m.code); conn.send({ t: 'rooms', list: rooms.list() }); } else if (m.t === 'lobby') rooms.lobby(conn, m.a ?? {});
-        else if (m.t === 'act') {
-          if (!conn.room || !conn.pid) throw new GameError('No estás en ninguna sala.');
-          rooms.act(conn.room, conn.pid, m.a);
-        }
-      } catch (e) {
-        if (!(e instanceof GameError)) console.error(e);
-        conn.send({ t: 'error', re: m.t, msg: e instanceof GameError ? e.message : 'Algo ha fallado en el servidor.' });
-      }
-    });
+    ws.on('close', link.leave);
+    ws.on('message', link.hear);
   });
   // Detecta móviles que se van sin despedirse
   const beat = setInterval(() => {

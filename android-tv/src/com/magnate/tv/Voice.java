@@ -1,6 +1,8 @@
 package com.magnate.tv;
 
 import android.os.Bundle;
+import android.os.Handler;
+import android.os.HandlerThread;
 import android.speech.tts.TextToSpeech;
 import android.speech.tts.UtteranceProgressListener;
 import android.webkit.JavascriptInterface;
@@ -20,9 +22,14 @@ class Voice {
     private final TextToSpeech tts;
     private volatile String list = "[]";
     private String chosen = "";
+    // Hablar con el motor de voz tarda: en su propio hilo no frena la imagen
+    private final HandlerThread thread = new HandlerThread("voz");
+    private final Handler queue;
 
     Voice(WebView w) {
         web = w;
+        thread.start();
+        queue = new Handler(thread.getLooper());
         tts = new TextToSpeech(w.getContext().getApplicationContext(), new TextToSpeech.OnInitListener() {
             @Override public void onInit(int status) { if (status == TextToSpeech.SUCCESS) start(); }
         });
@@ -71,7 +78,10 @@ class Voice {
 
     @JavascriptInterface public String voices() { return list; }
 
-    @JavascriptInterface public void speak(String text, String id, String name, float rate, float volume) {
+    @JavascriptInterface public void speak(final String text, final String id, final String name, final float rate, final float volume) {
+        queue.post(new Runnable() { @Override public void run() { say(text, id, name, rate, volume); } });
+    }
+    private void say(String text, String id, String name, float rate, float volume) {
         if (!name.equals(chosen) && tts.getVoices() != null) {
             for (android.speech.tts.Voice v : tts.getVoices()) if (v.getName().equals(name)) { tts.setVoice(v); chosen = name; }
         }
@@ -81,7 +91,7 @@ class Voice {
         if (tts.speak(text, TextToSpeech.QUEUE_FLUSH, b, id) != TextToSpeech.SUCCESS) ended(id);
     }
 
-    @JavascriptInterface public void stop() { tts.stop(); }
+    @JavascriptInterface public void stop() { queue.post(new Runnable() { @Override public void run() { tts.stop(); } }); }
 
-    void close() { tts.stop(); tts.shutdown(); }
+    void close() { thread.quit(); tts.stop(); tts.shutdown(); }
 }
