@@ -1,9 +1,9 @@
 import { BOARD, FIGURES, GROUPS, GROUP_CELLS, money } from '/engine/board.js';
 import { cardMood, findCard } from '/engine/cards.js';
-import { waitingOn, worth } from '/engine/rules.js';
+import { unitFloor, waitingOn, worth } from '/engine/rules.js';
 import { eventMs } from '/engine/timing.js';
 import { esc, figureSvg, icon } from './icons.js';
-import { deed, gcard, prizes, socket, store } from './pieces.js';
+import { deed, gcard, prizes, socket, store, versus } from './pieces.js';
 import { SECTIONS } from './rules-text.js';
 import * as sound from './sound.js';
 import * as voice from './voice.js';
@@ -12,16 +12,32 @@ const isLocal = (u) => /^(localhost|127\.|\[::1\])/.test(new URL(u).hostname);
 const { play } = sound;
 const $ = (id) => document.getElementById(id);
 const params = new URLSearchParams(location.search);
-const low = params.get('calidad') === 'baja' || (params.get('calidad') !== 'alta' && /Android/.test(navigator.userAgent));
+// Muchas teles se anuncian como «Linux» a secas: la gráfica las delata
+function weak() {
+  if (/Android|SMART-TV|SmartTV|Web0S|Tizen|AFT|BRAVIA/i.test(navigator.userAgent)) return true;
+  const gl = document.createElement('canvas').getContext('webgl2'); const x = gl?.getExtension('WEBGL_debug_renderer_info');
+  const gpu = x ? gl.getParameter(x.UNMASKED_RENDERER_WEBGL) : ''; gl?.getExtension('WEBGL_lose_context')?.loseContext();
+  return /Mali|Adreno|PowerVR|Vivante|VideoCore/i.test(gpu);
+}
+const low = params.get('calidad') === 'baja' || (params.get('calidad') !== 'alta' && weak());
 let scene = null; let net; let code = params.get('sala') ?? store.get('magnate-tv');
 let shown = null; let joinUrl = ''; let ready = false; const queue = []; let running = false;
 
+// innerWidth no es de fiar en las teles: puede incluir lo que se sale de la pantalla. Vale la medida más pequeña.
+let zoom = store.get('magnate-zoom') ?? 100; let size = '';
 function fit() {
-  const k = Math.min(innerWidth / 1920, innerHeight / 1080);
-  $('stage').style.transform = `scale(${k}) translate(-50%, -50%)`;
-  scene?.resize(Math.round(1920 * k), Math.round(1080 * k));
+  const d = document.documentElement; const v = window.visualViewport;
+  const least = (...x) => Math.min(...x.filter((n) => n > 0));
+  const w = least(innerWidth, d.clientWidth, v?.width); const h = least(innerHeight, d.clientHeight, v?.height);
+  const k = Math.min(w / 1920, h / 1080) * (zoom / 100);
+  $('stage').style.transform = `translate(${(w - 1920 * k) / 2}px, ${(h - 1080 * k) / 2}px) scale(${k})`;
+  const now = `${Math.round(1920 * k)}x${Math.round(1080 * k)}`;
+  if (scene && now !== size) { size = now; scene.resize(...now.split('x').map(Number)); }
 }
-addEventListener('resize', fit); fit();
+// 0 vuelve al ajuste automático
+function setZoom(d) { zoom = d ? Math.min(120, Math.max(40, zoom + d)) : 100; store.set('magnate-zoom', zoom === 100 ? null : zoom); fit(); }
+addEventListener('resize', fit); addEventListener('load', fit); window.visualViewport?.addEventListener('resize', fit); fit();
+for (const ms of [500, 2000, 5000]) setTimeout(fit, ms); // hay navegadores que esconden sus barras sin avisar
 
 const colorOf = (f) => FIGURES.find((x) => x.id === f).color;
 const list = (names) => (names.length < 2 ? names.join('') : `${names.slice(0, -1).join(', ')} y ${names.at(-1)}`);
@@ -106,7 +122,8 @@ function showPhase(room) {
   }
   if (g.phase === 'auction') {
     const top = t.bidder && P(g, t.bidder);
-    panel(`${t.unit ? '' : deed(t.prop, g)}<div class="side"><h2>${t.unit ? `Subasta: 1 ${t.unit}` : 'Subasta'}</h2><div class="big num">${t.high ? money(t.high) : '—'}</div><p>${top ? `Gana ${esc(top.name)}. ¿Alguien da más?` : 'Todavía no hay pujas.'}</p>
+    const price = t.unit ? Math.min(...t.active.map((id) => unitFloor(g, id, t.unit) ?? Infinity)) : BOARD[t.prop].price; const v = t.high && !t.unit ? versus(t.high, price) : null;
+    panel(`${t.unit ? '' : deed(t.prop, g)}<div class="side"><h2>${t.unit ? `Subasta: 1 ${t.unit}` : 'Subasta'}</h2><div class="big num">${t.high ? money(t.high) : '—'}</div><p>${top ? `Gana ${esc(top.name)}. ¿Alguien da más?` : 'Todavía no hay pujas.'}</p><p class="ref">${t.unit ? `En la banca cuesta desde ${money(price)}.` : `Precio original: <b>${money(price)}</b>`}</p>${v ? `<p class="ref"><span class="vs ${v.cls}">${v.long}</span></p>` : ''}
       <div class="chips">${g.players.filter((p) => !p.bankrupt).map((p) => chip(p, t.active.includes(p.id) ? (p.id === t.bidder ? 'top' : '') : 'off')).join('')}</div>${clock}</div>`);
     return runClock(room.timerMs, 15000);
   }
@@ -137,11 +154,11 @@ function runClock(ms, total) {
   ticks.forEach(clearTimeout);
   ticks = [5, 4, 3, 2, 1].filter((k) => ms > k * 1000).map((k) => setTimeout(() => { play('tick', k === 1); $('panel').querySelector('.clock')?.classList.add('hurry'); }, ms - k * 1000));
 }
-function idleCaption(g) {
+function idleCaption(g, auto) {
   if (g.phase === 'over') return 'Quien creó la sala puede empezar otra desde su móvil.';
   const names = waitingOn(g).map((id) => P(g, id).name); const n = list(names);
   if (g.phase === 'roll') return `Turno de ${n}: ${P(g, g.turn.p).inJail ? 'decide cómo salir de la cárcel' : g.turn.doubles ? 'dobles, tira otra vez' : 'tira los dados'}.`;
-  if (g.phase === 'manage') return `${n} puede edificar, negociar o terminar el turno.`;
+  if (g.phase === 'manage') return auto ? `${n} puede edificar o negociar. El turno pasa solo en ${auto} segundos.` : `${n} puede edificar, negociar o terminar el turno.`;
   return `${names.length > 1 ? 'Deciden' : 'Decide'}: ${n}.`;
 }
 
@@ -234,7 +251,7 @@ function render(room) {
   $('lobby').hidden = !!g; $('bar').hidden = !g; $('panel').hidden = !g;
   if (!g) { $('left').innerHTML = $('right').innerHTML = ''; panel(''); return lobby(room); }
   seats(room); showPhase(room);
-  $('caption').textContent = idleCaption(g);
+  $('caption').textContent = idleCaption(g, room.autoEnd);
   $('room').innerHTML = `Sala <b>${room.code}</b>`;
   $('stock').innerHTML = `${icon('casa')}${g.bank.houses}${icon('hotel')}${g.bank.hotels}`;
 }
@@ -249,14 +266,17 @@ function lobby(room) {
 }
 
 // ---------- menús, pensados para el mando a distancia ----------
+// El elegido se marca con una clase: el foco del navegador se pierde al usar un puntero
+function pick(b) { document.querySelectorAll('#stage .cur').forEach((x) => x.classList.remove('cur')); b.classList.add('cur'); b.focus(); }
 function buttons(nav, items) {
-  nav.replaceChildren(...items.map(([label, fn]) => { const b = document.createElement('button'); b.textContent = label; b.onclick = () => fn(b); return b; }));
-  nav.firstChild.focus();
+  nav.replaceChildren(...items.map(([label, fn]) => { const b = document.createElement('button'); b.textContent = label; b.onclick = () => { pick(b); fn(b); }; b.onpointerenter = () => pick(b); return b; }));
+  pick(nav.firstChild);
 }
-const enter = (c) => { sound.unlock(); $('intro').hidden = true; code = c; net.send({ t: 'tv', code: c ?? undefined }); };
+const enter = (c) => { stopAuto(); if (!history.state) history.pushState({ magnate: 1 }, ''); sound.unlock(); $('intro').hidden = true; code = c; net.send({ t: 'tv', code: c ?? undefined }); };
 const fresh = () => { queue.length = 0; shown = null; voice.stop(); store.set('magnate-tv', null); $('menu').hidden = true; enter(null); };
 const closeMenu = () => { $('menu').hidden = true; };
 function menu() {
+  stopAuto();
   if (!$('menu').hidden) return wantRooms ? leaveRooms() : closeMenu();
   if (!$('intro').hidden || !$('rules').hidden) return;
   sound.unlock();
@@ -267,8 +287,12 @@ function mainMenu() {
   buttons($('menunav'), [
     ['Seguir jugando', closeMenu], ['Normas', () => { closeMenu(); rules(0); }], ['Sonido y voz', soundMenu],
     ['Pantalla completa', () => { if (document.fullscreenElement) document.exitFullscreen(); else document.documentElement.requestFullscreen?.(); closeMenu(); }],
-    ['Abrir otra sala', fresh], ['Gestionar salas', askRooms], [`Cerrar la sala ${code}`, () => confirmClose(code, mainMenu)],
+    ['Tamaño de la imagen', sizeMenu], ...(low ? [] : [['Enviar a la tele', () => { closeMenu(); castHelp(); }]]), ['Abrir otra sala', fresh], ['Gestionar salas', askRooms], [`Cerrar la sala ${code}`, () => confirmClose(code, mainMenu)],
   ]);
+}
+function sizeMenu() {
+  const title = () => { $('menutitle').textContent = `Imagen al ${zoom} %`; }; title();
+  buttons($('menunav'), [['Más pequeña', () => { setZoom(-5); title(); }], ['Más grande', () => { setZoom(5); title(); }], ['Ajuste automático', () => { setZoom(0); title(); }], ['Volver', mainMenu]]);
 }
 // ---------- salas guardadas ----------
 let wantRooms = false;
@@ -317,23 +341,58 @@ function rules(k) {
   $('rules').innerHTML = `<div class="rulepage"><header>${icon(x.icon)}<h2>${x.title}</h2><span>${page + 1} de ${SECTIONS.length}</span></header><ul>${x.items.map((t) => `<li>${t}</li>`).join('')}</ul><nav id="rulenav"></nav></div>`;
   buttons($('rulenav'), [['Anterior', () => turnPage(-1)], ['Cerrar', closeRules], ['Siguiente', () => turnPage(1)]]);
 }
-function turnPage(d) { play('card'); rules(page + d); $('rulenav').children[d > 0 ? 2 : 0].focus(); }
-function closeRules() { $('rules').hidden = true; if (!$('intro').hidden) $('start').firstChild.focus(); }
+// Sin HTTPS el navegador no deja poner un botón propio de Chromecast, y AirPlay desde una web solo envía vídeos
+function castHelp() {
+  $('rules').hidden = false;
+  $('rules').innerHTML = `<div class="rulepage"><header>${icon('lista')}<h2>Enviar a la tele</h2><span>Sin cables</span></header><ul>
+    <li><b>Chromecast o Google TV:</b> en Chrome, abre el menú de los tres puntos, elige «Enviar» y después tu tele. Se envía esta pestaña, con su sonido.</li>
+    <li><b>AirPlay desde un Mac:</b> abre el Centro de control, pulsa «Duplicar pantalla» y elige tu tele. Después, pon el juego a pantalla completa.</li>
+    <li><b>AirPlay desde un iPad:</b> abre aquí esta misma dirección, ponlo en horizontal y usa «Duplicar pantalla».</li>
+    <li>El ordenador o el iPad tiene que seguir encendido, enchufado y en el mismo wifi que la tele.</li></ul><nav id="rulenav"></nav></div>`;
+  buttons($('rulenav'), [['Pantalla completa', () => { document.documentElement.requestFullscreen?.(); closeRules(); }], ['Cerrar', closeRules]]);
+}
+function turnPage(d) { play('card'); rules(page + d); pick($('rulenav').children[d > 0 ? 2 : 0]); }
+function closeRules() { $('rules').hidden = true; if (!$('intro').hidden) pick($('start').firstChild); }
+// Cada tele nombra a su manera las teclas del mando; las más viejas solo dan el código
+const CODES = { 4: 'Back', 13: 'Enter', 23: 'Enter', 27: 'Back', 37: 'Left', 38: 'Up', 39: 'Right', 40: 'Down', 166: 'Back', 461: 'Back', 10009: 'Back' };
+const NAMES = { Enter: 'Enter', Select: 'Enter', Accept: 'Enter', Escape: 'Back', GoBack: 'Back', BrowserBack: 'Back', XF86Back: 'Back', Backspace: 'Back' };
+const keyOf = (e) => NAMES[e.key] ?? CODES[e.keyCode] ?? '';
+const openNav = () => (!$('rules').hidden ? $('rulenav') : !$('menu').hidden ? $('menunav') : !$('intro').hidden ? $('start') : null);
+const back = () => ($('rules').hidden ? menu() : closeRules());
+let backAt = 0;
 addEventListener('keydown', (e) => {
-  if (e.key === 'Escape' || e.key === 'GoBack' || (e.key === 'Enter' && document.activeElement?.tagName !== 'BUTTON')) { e.preventDefault(); return $('rules').hidden ? menu() : closeRules(); }
-  const d = { ArrowRight: 1, ArrowDown: 1, ArrowLeft: -1, ArrowUp: -1 }[e.key];
-  const nav = !$('rules').hidden ? $('rulenav') : !$('menu').hidden ? $('menunav') : !$('intro').hidden ? $('start') : null;
-  if (!d || !nav?.children.length) return;
-  const b = [...nav.children]; b[(b.indexOf(document.activeElement) + d + b.length) % b.length].focus(); e.preventDefault();
+  stopAuto();
+  if (e.key === '+' || e.key === '-') return setZoom(e.key === '+' ? 5 : -5);
+  const k = keyOf(e); if (!k) return undefined;
+  e.preventDefault(); const nav = openNav();
+  if (k === 'Back') { backAt = performance.now(); return e.repeat ? undefined : back(); }
+  if (k === 'Enter') { if (e.repeat) return undefined; return nav ? (nav.querySelector('.cur') ?? nav.firstChild)?.click() : menu(); }
+  if (!nav?.children.length) return undefined;
+  const b = [...nav.children]; const d = k === 'Right' || k === 'Down' ? 1 : -1;
+  return pick(b[(b.indexOf(nav.querySelector('.cur')) + d + b.length) % b.length]);
 });
-$('gl').onclick = $('shade').onclick = menu;
+// En muchos navegadores Atrás no llega como tecla, sino que abandona la página
+addEventListener('popstate', () => {
+  if (!$('intro').hidden && $('menu').hidden && $('rules').hidden) return;
+  history.pushState({ magnate: 1 }, ''); if (performance.now() - backAt > 400) back();
+});
+// Si nadie toca nada, la mesa se abre sola: así se puede jugar aunque el mando no responda
+let autoTimer = null;
+function stopAuto() { clearInterval(autoTimer); autoTimer = null; $('auto').textContent = ''; }
+function startAuto() {
+  let left = 15; stopAuto();
+  const tick = () => { if (!$('rules').hidden || !$('menu').hidden) return stopAuto(); if (!left) return enter(code); $('auto').textContent = `La mesa se abre sola en ${left--} s`; return undefined; };
+  autoTimer = setInterval(tick, 1000); tick();
+}
+addEventListener('pointerdown', stopAuto);
+$('gl').onclick = $('shade').onclick = $('open').onclick = menu;
 
 // Los navegadores no dejan sonar nada hasta el primer toque
 for (const t of ['pointerdown', 'keydown']) addEventListener(t, sound.unlock, { once: true });
 function intro() {
+  const cast = low ? [] : [['Enviar a la tele', castHelp]]; // en la propia tele no hace falta
   $('hello').textContent = 'Compra la ciudad entera antes de que lo hagan los demás.';
-  buttons($('start'), code ? [[`Seguir en la sala ${code}`, () => enter(code)], ['Nueva sala', () => enter(null)], ['Salas', askRooms], ['Normas', () => rules(0)]] : [['Abrir la mesa', () => enter(null)], ['Salas', askRooms], ['Normas', () => rules(0)]]);
-  $('start').firstChild.focus();
+  buttons($('start'), code ? [[`Seguir en la sala ${code}`, () => enter(code)], ['Nueva sala', () => enter(null)], ['Salas', askRooms], ['Normas', () => rules(0)], ...cast] : [['Abrir la mesa', () => enter(null)], ['Salas', askRooms], ['Normas', () => rules(0)], ...cast]);
 }
 async function boot() {
   // PUBLIC_URL manda. Si no, la dirección con la que se abrió la tele; y si es localhost, la IP que averiguó arrancar.sh
@@ -348,10 +407,10 @@ async function boot() {
     onStatus: (ok) => { $('offline').hidden = ok || first; },
     onOpen: () => {
       if (!first) return $('intro').hidden && code && net.send({ t: 'tv', code });
-      first = false; if (params.has('sala')) enter(code); else intro();
+      first = false; if (params.has('sala')) enter(code); else { intro(); startAuto(); }
     },
     onMessage: (m) => {
-      if (m.t === 'room') { code = m.room.code; if (JSON.stringify(m.room.sound) !== JSON.stringify(prefs)) { prefs = m.room.sound; applyAudio(); } store.set('magnate-tv', code); queue.push({ ...m, at: performance.now() }); pump(); } else if (m.t === 'rooms') { if (wantRooms) roomsMenu(m.list); } else if (m.t === 'closed') { if (m.code === code) roomClosed(m); } else if (m.t === 'error' && m.re === 'close') { $('menutitle').textContent = m.msg; } else if (m.t === 'error' && m.re === 'tv') { code = null; store.set('magnate-tv', null); $('intro').hidden = false; intro(); $('hello').textContent = m.msg; }
+      if (m.t === 'room') { code = m.room.code; if (JSON.stringify(m.room.sound) !== JSON.stringify(prefs)) { prefs = m.room.sound; applyAudio(); } store.set('magnate-tv', code); queue.push({ ...m, at: performance.now() }); pump(); } else if (m.t === 'rooms') { if (wantRooms) roomsMenu(m.list); } else if (m.t === 'closed') { if (m.code === code) roomClosed(m); } else if (m.t === 'error' && m.re === 'close') { $('menutitle').textContent = m.msg; } else if (m.t === 'error' && m.re === 'tv') { code = null; store.set('magnate-tv', null); $('intro').hidden = false; intro(); $('hello').textContent = m.msg; startAuto(); } else if (m.t === 'screen') setZoom(m.d);
     },
   });
 }

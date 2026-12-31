@@ -9,6 +9,7 @@ import { totalMs } from '../engine/timing.js';
 const LETTERS = 'BCDFGHJKLMNPQRSTVWXZ'; // sin vocales: ni confusiones ni palabras
 const fair = () => randomInt(2 ** 32) / 2 ** 32;
 export const SOUND = { sfx: true, voice: true, cards: true, dice: true, plays: true };
+const AUTO_END = [0, 3, 5, 10]; // segundos tras los que el turno pasa solo; 0, nunca
 const TIME_LIMITS = [0, 60, 90, 120];
 const MAX_ROOMS = 50;
 // Cuánto aguanta una sala sin que nadie haga nada. «away»: sin nadie conectado; «idle»: con la tele o algún móvil abiertos
@@ -32,7 +33,7 @@ export class Rooms {
       if (!/^[A-Z]{4}\.json$/.test(f)) continue;
       try {
         const saved = JSON.parse(await readFile(path.join(this.dataDir, f), 'utf8'));
-        const room = { sound: { ...SOUND }, ...saved, sockets: new Set() };
+        const room = { sound: { ...SOUND }, autoEnd: 0, ...saved, sockets: new Set() };
         this.rooms.set(room.code, room);
         this.arm(room);
       } catch (e) { console.error(`No se pudo recuperar la sala ${f}:`, e.message); }
@@ -82,8 +83,8 @@ export class Rooms {
   }
   save(room) {
     room.touched = Date.now();
-    const { code, players, host, limit, sound, game, endsAt, touched } = room;
-    const json = JSON.stringify({ code, players, host, limit, sound, game, endsAt, touched });
+    const { code, players, host, limit, autoEnd, sound, game, endsAt, touched } = room;
+    const json = JSON.stringify({ code, players, host, limit, autoEnd, sound, game, endsAt, touched });
     const file = path.join(this.dataDir, `${code}.json`);
     this.queue(code, async () => { await writeFile(`${file}.tmp`, json); await rename(`${file}.tmp`, file); });
   }
@@ -93,7 +94,7 @@ export class Rooms {
     if (this.rooms.size >= this.maxRooms) bad('Hay demasiadas salas abiertas en este servidor.');
     let code;
     do code = Array.from({ length: 4 }, () => LETTERS[randomInt(LETTERS.length)]).join(''); while (this.rooms.has(code));
-    const room = { code, players: [], host: null, limit: 0, sound: { ...SOUND }, game: null, endsAt: null, sockets: new Set() };
+    const room = { code, players: [], host: null, limit: 0, autoEnd: 0, sound: { ...SOUND }, game: null, endsAt: null, sockets: new Set() };
     this.rooms.set(code, room);
     this.save(room);
     return room;
@@ -159,7 +160,16 @@ export class Rooms {
     }
     if (!pid) bad('No estás en ninguna sala.');
     const host = () => room.host === pid || bad('Eso lo decide quien creó la sala.');
-    if (a.type === 'leave' && !room.game) this.remove(room, pid);
+    if (a.type === 'autoEnd') { // también a media partida
+      host();
+      if (!AUTO_END.includes(a.seconds)) bad('Tiempo no válido.');
+      room.autoEnd = a.seconds; this.arm(room);
+    } else if (a.type === 'screen') { // cambia el tamaño en la tele cuando el mando no ayuda; no se guarda aquí
+      host();
+      if (![-5, 0, 5].includes(a.d)) bad('Tamaño no válido.');
+      for (const c of room.sockets) if (!c.pid) c.send({ t: 'screen', d: a.d });
+      return undefined;
+    } else if (a.type === 'leave' && !room.game) this.remove(room, pid);
     else if (a.type === 'remove' && !room.game) { host(); this.remove(room, a.id); }
     else if (a.type === 'limit' && !room.game) {
       host();
@@ -193,6 +203,7 @@ export class Rooms {
     if (!room.game) bad('La partida no ha empezado.');
     const { state, events } = apply(room.game, pid, action, this.rng);
     room.game = state;
+    if (pid === state.turn.p) room.moves = (room.moves ?? 0) + 1; // si hace algo, su cuenta empieza de nuevo
     this.arm(room, this.animate ? totalMs(events) : 0);
     this.save(room);
     this.broadcast(room, events);
@@ -200,11 +211,13 @@ export class Rooms {
 
   // Un solo temporizador de decisión por sala; se rearma cuando cambia timerKey
   arm(room, animMs = 0) {
-    const key = room.game && room.game.phase !== 'over' ? timerKey(room.game) : null;
+    const g = room.game;
+    const auto = g?.phase === 'manage' && room.autoEnd ? `m${room.autoEnd}:${g.turn.n}:${room.moves ?? 0}` : null;
+    const key = g && g.phase !== 'over' ? timerKey(g) ?? auto : null;
     if (key !== room.key) {
       clearTimeout(room.timer);
       room.key = key;
-      room.deadline = key ? Date.now() + animMs + (key[0] === 'a' ? this.auctionMs : this.claimMs) : null;
+      room.deadline = key ? Date.now() + animMs + { a: this.auctionMs, c: this.claimMs, m: room.autoEnd * 1000 }[key[0]] : null;
       if (key) room.timer = setTimeout(() => this.system(room, 'timeout'), room.deadline - Date.now());
     }
     clearTimeout(room.limitTimer);
@@ -218,7 +231,7 @@ export class Rooms {
 
   view(room) {
     return {
-      code: room.code, host: room.host, limit: room.limit, sound: room.sound,
+      code: room.code, host: room.host, limit: room.limit, autoEnd: room.autoEnd, sound: room.sound,
       players: room.players.map((p) => ({ id: p.id, name: p.name, figure: p.figure, online: this.online(room, p.id) })),
       tv: [...room.sockets].some((c) => !c.pid),
       game: room.game && publicView(room.game),

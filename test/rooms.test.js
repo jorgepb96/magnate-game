@@ -41,3 +41,20 @@ test('cerrar a mano: solo quien puede, y sin dejar rastro', async () => {
   const alone = table(rooms); rooms.detach(alone.a); rooms.detach(alone.b); rooms.closeRoom(other, alone.room.code);
   await rooms.close(); assert.deepEqual(await readdir(dataDir), []);
 });
+
+test('el turno pasa solo únicamente si se activa, y las pantallas ajenas no se tocan', async () => {
+  const { rooms } = await setup(); rooms.animate = false; const { room, tv, a, b } = table(rooms, true);
+  const wait = (ms) => new Promise((ok) => { setTimeout(ok, ms); });
+  const manage = () => { Object.assign(room.game, { order: null, phase: 'manage', tasks: [] }); Object.assign(room.game.turn, { p: a.pid, canRoll: false }); };
+  assert.equal(rooms.view(room).autoEnd, 0); manage(); rooms.arm(room); assert.equal(room.deadline, null, 'desactivado de serie');
+  assert.throws(() => rooms.lobby(b, { type: 'autoEnd', seconds: 3 }), /creó/); assert.throws(() => rooms.lobby(a, { type: 'autoEnd', seconds: 4 }), /válido/);
+  rooms.lobby(a, { type: 'autoEnd', seconds: 3 }); assert.ok(rooms.view(room).timerMs > 2500);
+  room.autoEnd = 0.2; rooms.arm(room); room.game.props[1].owner = a.pid; room.game.props[6].owner = b.pid; await wait(120);
+  rooms.act(room, b.pid, { type: 'mortgage', prop: 6 }); assert.ok(rooms.view(room).timerMs < 100, 'lo que hagan otros no alarga el turno');
+  rooms.act(room, a.pid, { type: 'mortgage', prop: 1 }); assert.ok(rooms.view(room).timerMs > 150, 'si actúa, la cuenta empieza de nuevo');
+  await wait(260); assert.equal(room.game.turn.p, b.pid); assert.equal(room.game.phase, 'roll'); assert.equal(rooms.view(room).timerMs, null);
+  rooms.act(room, a.pid, { type: 'unmortgage', prop: 1 }); assert.equal(room.game.props[1].mortgaged, false, 'puede seguir gestionando lo suyo');
+  rooms.lobby(a, { type: 'screen', d: -5 }); assert.deepEqual(tv.got.at(-1), { t: 'screen', d: -5 }); assert.notEqual(b.got.at(-1).t, 'screen');
+  assert.throws(() => rooms.lobby(b, { type: 'screen', d: 5 }), /creó/);
+  rooms.lobby(a, { type: 'autoEnd', seconds: 0 }); await rooms.close();
+});

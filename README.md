@@ -39,7 +39,20 @@ Está pensado para la red de casa: no hay cuentas y quien conozca el código de 
 3. Con el móvil desbloqueado, espera unos segundos y recarga; si sigue igual, apaga y enciende su wifi. En redes de malla, prueba a desactivar **Fast Roaming** (802.11r) en el router: en una red Mercusys, un iPhone no conectaba con el juego hasta desactivarlo (app MERCUSYS → Más → Avanzado).
 4. Mira si llega con `docker compose logs -f`: cada visita deja una línea con el tipo de aparato y la dirección usada. Si no aparece nada, lo corta la red (aislamiento entre clientes del router, VPN o cortafuegos).
 
+### Sin cables, con Chromecast o AirPlay
+
+Abre `/tv` en un ordenador y envíalo a la tele. Los móviles se conectan igual que siempre.
+
+- **Chromecast o Google TV:** en Chrome, menú de los tres puntos → «Enviar» → tu tele. Envía la pestaña con su sonido.
+- **AirPlay:** en el Mac, Centro de control → «Duplicar pantalla» → tu tele, y el juego a pantalla completa.
+
+El ordenador hace el trabajo gráfico y tiene que seguir encendido. Para que un Mac no apague la pantalla a media partida, deja `caffeinate -d` abierto en una terminal.
+
+No hay un botón de Chromecast propio porque los navegadores lo reservan a páginas HTTPS, y Safari solo envía por AirPlay vídeos, no páginas.
+
 ### En la tele
+
+**Si la imagen no encaja o el mando no responde:** la mesa se abre sola a los 15 segundos y, desde ahí, todo se juega con los móviles. Quien creó la sala puede ajustar el tamaño desde su móvil, en «La mesa → Ajustes» o en la sala de espera. En la tele está en «Menú → Tamaño de la imagen», o con las teclas `+` y `-`. Si va a tirones, añade `?calidad=baja` a la dirección.
 
 Intro o Escape abren el menú (normas, sonido y voz, pantalla completa, otra sala); se maneja con flechas. `/tv?calidad=baja` aligera los gráficos y se activa solo en Android.
 

@@ -590,7 +590,7 @@ export async function createScene(host, { low = false } = {}) {
   ring.rotation.x = -PI / 2; ring.castShadow = false; ring.visible = false;
   renderer.domElement.addEventListener('webglcontextlost', (e) => { e.preventDefault(); lost = true; });
   renderer.domElement.addEventListener('webglcontextrestored', () => location.reload());
-  function resize(w, h) { renderer.setPixelRatio(low ? 1 : min(2, devicePixelRatio)); renderer.setSize(w, h, false); dirty = 5; }
+  function resize(w, h) { renderer.setPixelRatio(low ? min(devicePixelRatio, Math.max(1, 1280 / w)) : min(2, devicePixelRatio)); renderer.setSize(w, h, false); dirty = 5; }
 
   const hooks = {};
   // Pone la escena exactamente en el estado dado

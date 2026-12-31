@@ -469,8 +469,8 @@ const ACTIONS = {
 // Acciones del reloj del servidor, nunca de un jugador
 const SYSTEM = {
   timeout(s) {
-    need(['auction', 'claim'].includes(s.phase), 'No hay nada que cerrar.');
-    if (s.phase === 'auction') closeAuction(s); else closeClaim(s);
+    need(['auction', 'claim', 'manage'].includes(s.phase), 'No hay nada que cerrar.');
+    if (s.phase === 'auction') closeAuction(s); else if (s.phase === 'claim') closeClaim(s); else nextTurn(s);
   },
   timeUp(s) { s.timeUp = true; emit(s, 'note', {}, 'Se acabó el tiempo: este es el último turno.'); },
 };

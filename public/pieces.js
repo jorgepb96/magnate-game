@@ -19,6 +19,12 @@ export function deed(i, game) {
   return `<div class="deed" style="--g:${g.color};--gi:${g.ink}"><header><b>${c.name}</b><span>${sub}</span></header>
     <table>${rows.map(([a, b, on]) => `<tr class="${on ? 'on' : ''}"><td>${a}</td><td>${typeof b === 'number' ? money(b) : b}</td></tr>`).join('')}</table><footer>${foot}</footer></div>`;
 }
+// Compara una puja con lo que cuesta la propiedad en la banca
+export const versus = (amount, price) => {
+  const d = amount - price;
+  return d < 0 ? { cls: 'under', long: `${money(-d)} por debajo de su precio`, short: `${money(-d)} menos` }
+    : d > 0 ? { cls: 'over', long: `${money(d)} por encima de su precio`, short: `${money(d)} más` } : { cls: 'even', long: 'Justo su precio', short: 'Su precio' };
+};
 export const MOODS = { good: 'Buena suerte', bad: 'Mala suerte', neutral: 'En movimiento' };
 export const gcard = (deck, id) => `<div class="gcard ${cardMood(findCard(deck, id))}" style="--g:${deck === 'azar' ? '#E4572E' : '#17805A'}"><header>${icon(deck)}<b>${DECK_NAMES[deck]}</b></header><p>${findCard(deck, id).text}</p><footer>${MOODS[cardMood(findCard(deck, id))]}</footer></div>`;
 
