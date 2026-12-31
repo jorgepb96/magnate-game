@@ -54,6 +54,8 @@ No hay un botón de Chromecast propio porque los navegadores lo reservan a pági
 
 `./android-tv/compilar.sh` crea una app instalable que lleva el juego entero: la tele aloja la partida y no hace falta servidor. Los pasos están en [docs/ANDROID_TV.md](docs/ANDROID_TV.md).
 
+Para instalarla en una tele, un Fire TV u otro Android, [INSTALAR_APP.md](INSTALAR_APP.md) dice qué aparatos valen y trae un prompt listo para que lo haga un agente.
+
 ### Si alguien se desconecta
 
 - **Con el mismo móvil:** vuelve a su sitio solo, al desbloquearlo o abrir el juego de nuevo.
