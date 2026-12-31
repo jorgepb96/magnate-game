@@ -1,0 +1,16 @@
+services:
+  magnate:
+    build: .
+    container_name: magnate
+    restart: unless-stopped
+    ports:
+      - "${MAGNATE_PORT:-8080}:8080"
+    environment:
+      # Dirección que se pone en el QR. Solo hace falta si abres la tele con «localhost»
+      # o si pasas por un proxy. Ejemplo: http://192.168.1.50:8080
+      PUBLIC_URL: "${PUBLIC_URL:-}"
+      LAN_URL: "${LAN_URL:-}"
+    volumes:
+      - partidas:/data
+volumes:
+  partidas:

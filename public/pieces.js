@@ -1,0 +1,50 @@
+// Piezas HTML comunes a la tele y al móvil
+import { BOARD, GROUPS, RAIL_RENT, money, mortgageValue } from '/engine/board.js';
+import { DECK_NAMES, cardMood, findCard } from '/engine/cards.js';
+import { ownsGroup } from '/engine/rules.js';
+import { icon } from './icons.js';
+
+export const houses = (n) => (n === 5 ? 'Hotel' : n === 1 ? '1 casa' : `${n} casas`);
+export function deed(i, game) {
+  const c = BOARD[i]; const g = GROUPS[c.group]; const s = game?.props[i];
+  let rows; let sub; let foot = `Hipoteca: ${money(mortgageValue(i))}`;
+  if (c.type === 'street') {
+    const full = s?.owner && ownsGroup(game, s.owner, c.group);
+    const cur = !s?.owner || s.mortgaged ? -1 : s.level ? s.level + 1 : full ? 1 : 0;
+    rows = [['Solar', c.rents[0]], ['Con todo el color', c.rents[0] * 2], ...c.rents.slice(1).map((r, k) => [houses(k + 1), r])].map((r, k) => [...r, k === cur]);
+    sub = `${g.name} · ${money(c.price)}`; foot += ` · Cada edificio: ${money(g.house)}`;
+  } else if (c.type === 'rail') {
+    rows = RAIL_RENT.slice(1).map((r, k) => [k ? `${k + 1} estaciones` : '1 estación', r]); sub = `Estación · ${money(c.price)}`;
+  } else { rows = [['Con un servicio', '4 × dados'], ['Con los dos', '10 × dados']]; sub = `Servicio · ${money(c.price)}`; }
+  return `<div class="deed" style="--g:${g.color};--gi:${g.ink}"><header><b>${c.name}</b><span>${sub}</span></header>
+    <table>${rows.map(([a, b, on]) => `<tr class="${on ? 'on' : ''}"><td>${a}</td><td>${typeof b === 'number' ? money(b) : b}</td></tr>`).join('')}</table><footer>${foot}</footer></div>`;
+}
+export const MOODS = { good: 'Buena suerte', bad: 'Mala suerte', neutral: 'En movimiento' };
+export const gcard = (deck, id) => `<div class="gcard ${cardMood(findCard(deck, id))}" style="--g:${deck === 'azar' ? '#E4572E' : '#17805A'}"><header>${icon(deck)}<b>${DECK_NAMES[deck]}</b></header><p>${findCard(deck, id).text}</p><footer>${MOODS[cardMood(findCard(deck, id))]}</footer></div>`;
+
+export function socket({ onOpen, onMessage, onStatus }) {
+  let ws; let delay = 500;
+  const api = { send: (o) => (ws?.readyState === 1 ? (ws.send(JSON.stringify(o)), true) : false) };
+  const open = () => {
+    ws = new WebSocket(`${location.protocol === 'https:' ? 'wss' : 'ws'}://${location.host}/ws`);
+    ws.onopen = () => { delay = 500; onStatus(true); onOpen(); };
+    ws.onmessage = (e) => onMessage(JSON.parse(e.data));
+    ws.onclose = () => { onStatus(false); setTimeout(open, delay); delay = Math.min(delay * 1.6, 5000); };
+  };
+  open();
+  return api;
+}
+export const store = {
+  get(k) { try { return JSON.parse(localStorage.getItem(k)); } catch { return null; } },
+  set(k, v) { try { if (v === null) localStorage.removeItem(k); else localStorage.setItem(k, JSON.stringify(v)); } catch { /* sin almacenamiento */ } },
+};
+
+// Premios del final: solo se entrega el que alguien se ha ganado
+const PRIZES = [
+  ['rent', 'Casero del año', (n) => `${money(n)} en rentas`], ['built', 'Gran constructor', (n) => `${n} edificios`], ['laps', 'Trotamundos', (n) => `${n} vueltas completas`],
+  ['jail', 'Cliente habitual', (n) => `${n} visitas a la cárcel`], ['doubles', 'Mano caliente', (n) => `${n} tiradas dobles`], ['deals', 'Pico de oro', (n) => `${n} tratos cerrados`],
+];
+export const prizes = (game) => PRIZES.map(([key, title, text]) => {
+  const [id, st] = Object.entries(game.stats ?? {}).sort((a, b) => (b[1][key] ?? 0) - (a[1][key] ?? 0))[0] ?? [];
+  const n = st?.[key] ?? 0; return n > 1 ? { player: game.players.find((p) => p.id === id), title, text: text(n) } : null;
+}).filter(Boolean);

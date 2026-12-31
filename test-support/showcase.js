@@ -1,0 +1,40 @@
+// Encadena en la tele los grandes momentos, para revisar rótulos, sonidos y voz sin esperar al azar.
+// node test-support/showcase.js → abre http://localhost:8093/tv?sala=SHOW
+import { mkdtemp, writeFile } from 'node:fs/promises';
+import os from 'node:os';
+import path from 'node:path';
+import { FIGURES } from '../src/engine/board.js';
+import { DECKS, cardMood } from '../src/engine/cards.js';
+import { createGame } from '../src/engine/engine.js';
+import { totalMs } from '../src/engine/timing.js';
+import { startServer } from '../src/server/index.js';
+
+const players = ['Lola', 'Dani', 'Iker'].map((name, k) => ({ id: 'abc'[k], secret: `secreto${k}`, name, figure: FIGURES[k].id }));
+const g = createGame({ players }, Math.random);
+Object.assign(g, { order: null, phase: 'roll', turn: { p: 'a', n: 4, doubles: 0, canRoll: true } });
+Object.assign(g.props[37], { owner: 'a', level: 4 }); Object.assign(g.props[39], { owner: 'a', level: 4 }); g.bank.houses -= 8;
+g.props[1].owner = 'a'; g.props[3].owner = 'b';
+const [a, b, c] = g.players; a.cash = 2400; a.pos = 4; b.pos = 28; c.pos = 35; c.cash = 100;
+const top = (deck, mood) => { const id = DECKS[deck].find((x) => cardMood(x) === mood && x.do !== 'jail').id; g.decks[deck] = [id, ...g.decks[deck].filter((x) => x !== id)]; };
+top('azar', 'good'); top('barrio', 'bad');
+const dice = []; const roll = (x, y) => dice.push((x - 0.5) / 6, (y - 0.5) / 6);
+const dataDir = await mkdtemp(path.join(os.tmpdir(), 'show-'));
+await writeFile(path.join(dataDir, 'SHOW.json'), JSON.stringify({ code: 'SHOW', players, host: 'a', limit: 0, game: g, endsAt: null, touched: Date.now() }));
+const { rooms } = await startServer({ port: 8093, dataDir, rng: () => dice.shift() ?? Math.random() });
+const room = rooms.get('SHOW');
+while (![...room.sockets].some((s) => !s.pid)) await new Promise((ok) => { setTimeout(ok, 300); });
+const pause = (ms) => new Promise((ok) => { setTimeout(ok, ms); }); await pause(6000);
+const act = async (id, x, extra = 1800) => { let ms = 0; const send = rooms.broadcast; rooms.broadcast = function f(r, e = []) { ms = totalMs(e); return send.call(this, r, e); }; rooms.act(room, id, x); rooms.broadcast = send; console.log(id, x.type, room.game.phase); await pause(ms + extra); };
+const side = (cash, props) => ({ cash, props, cards: 0 });
+await act('a', { type: 'build', levels: { 39: 5 } });
+await act('a', { type: 'offer', to: 'b', give: side(100, []), get: side(0, [3]) });
+await act('b', { type: 'accept', trade: room.game.trades[0].id });
+roll(1, 2); await act('a', { type: 'roll' }, 5000);
+while (['card'].includes(room.game.phase)) await act('a', { type: 'ack' });
+while (room.game.phase === 'buy') await act('a', { type: 'buy' });
+if (room.game.phase === 'manage') await act('a', { type: 'endTurn' });
+roll(1, 1); await act('b', { type: 'roll' });
+if (room.game.phase === 'manage') await act('b', { type: 'endTurn' });
+roll(1, 3); await act('c', { type: 'roll' }, 4000);
+await act('c', { type: 'bankrupt' });
+await act('b', { type: 'resign' }, 20000);

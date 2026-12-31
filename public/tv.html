@@ -1,0 +1,28 @@
+<!doctype html>
+<html lang="es">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>MAGNATE · Tele</title>
+<link rel="icon" href="/favicon.svg" type="image/svg+xml">
+<link rel="stylesheet" href="/base.css">
+<link rel="stylesheet" href="/tv.css">
+</head>
+<body>
+<main id="stage">
+  <div id="gl"></div>
+  <div id="shade"></div>
+  <section id="left" class="seats"></section>
+  <section id="right" class="seats"></section>
+  <div id="panel" aria-live="polite"></div>
+  <div id="banner" aria-hidden="true"></div>
+  <div id="bar" hidden><span id="room"></span><p id="caption" aria-live="polite"></p><span id="stock"></span></div>
+  <section id="lobby" hidden></section>
+  <section id="intro"><h1 class="logo">MAGNATE</h1><p id="hello">Preparando la mesa…</p><nav id="start"></nav></section>
+  <section id="menu" hidden><div><h2 id="menutitle">Pausa</h2><nav id="menunav"></nav></div></section>
+  <section id="rules" hidden></section>
+  <p id="offline" hidden>Sin conexión con el servidor. Reintentando…</p>
+</main>
+<script type="module" src="/tv.js"></script>
+</body>
+</html>

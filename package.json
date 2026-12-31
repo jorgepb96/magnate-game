@@ -1,0 +1,23 @@
+{
+  "name": "magnate",
+  "version": "0.1.0",
+  "private": true,
+  "description": "MAGNATE: juego de compraventa de propiedades para la tele, con el móvil como mando",
+  "type": "module",
+  "engines": {
+    "node": ">=20"
+  },
+  "scripts": {
+    "start": "node src/server/index.js",
+    "dev": "node --watch src/server/index.js",
+    "partida": "node test-support/full-game.js",
+    "test": "node --test --test-timeout=60000"
+  },
+  "dependencies": {
+    "@fontsource-variable/sofia-sans-condensed": "^5.0.0",
+    "@fontsource/bungee": "^5.0.0",
+    "qrcode": "^1.5.4",
+    "three": "^0.188.0",
+    "ws": "^8.18.0"
+  }
+}

@@ -1,0 +1,31 @@
+@font-face { font-family: Bungee; src: url(/fonts/bungee.woff2) format('woff2'); font-display: block; }
+@font-face { font-family: Sofia; src: url(/fonts/sofia.woff2) format('woff2'); font-weight: 1 1000; font-display: block; }
+:root {
+  --cobalt: #14337a; --cobalt-2: #1b4193; --ink: #0f2a5f; --glaze: #f5f6ef; --glaze-2: #e4e8e1;
+  --yellow: #ffc72c; --yellow-d: #c98f00; --terra: #d0562f; --green: #17805a; --muted: #4d5f86;
+}
+* { box-sizing: border-box; margin: 0; }
+[hidden] { display: none !important; }
+body { font-family: Sofia, 'Arial Narrow', sans-serif; font-weight: 600; color: var(--ink); -webkit-font-smoothing: antialiased; }
+button, input { font: inherit; color: inherit; }
+.num, h1, h2 { font-family: Bungee, Impact, sans-serif; font-weight: 400; line-height: 1; }
+svg { fill: currentColor; display: block; }
+
+/* Escritura de propiedad: la misma pieza en la tele y en el móvil. Medidas en em. */
+.deed { width: 17em; background: var(--glaze); border: .16em solid var(--ink); border-radius: .5em; padding: .4em; color: var(--ink); text-align: left; }
+.deed header { background: var(--g); color: var(--gi); border-radius: .25em; padding: .6em .7em; text-align: center; }
+.deed header b { display: block; font-size: 1.65em; line-height: 1; font-weight: 850; text-wrap: balance; }
+.deed header span { display: block; font-size: .95em; margin-top: .25em; }
+.deed table { width: 100%; border-collapse: collapse; font-size: 1.12em; margin-top: .3em; }
+.deed td { padding: .17em .4em; }
+.deed td:last-child { text-align: right; font-weight: 800; font-variant-numeric: tabular-nums; }
+.deed tr.on td { background: var(--yellow); }
+.deed tr.on td:first-child { border-radius: .2em 0 0 .2em; } .deed tr.on td:last-child { border-radius: 0 .2em .2em 0; }
+.deed footer { border-top: .1em solid var(--ink); margin: .35em .4em 0; padding: .4em 0 .2em; font-size: .98em; line-height: 1.25; }
+.gcard { width: 20em; border-radius: .6em; border: .16em solid var(--ink); background: var(--glaze); color: var(--ink); padding: .5em; text-align: center; }
+.gcard header { background: var(--g); color: #fff; border-radius: .3em; padding: .7em; display: flex; align-items: center; justify-content: center; gap: .5em; }
+.gcard header svg { width: 2.2em; } .gcard header b { font: 400 1.7em/1 Bungee, sans-serif; }
+.gcard p { font-size: 1.5em; line-height: 1.15; padding: .9em .5em; margin: 0; color: inherit; text-wrap: balance; }
+
+.gcard footer { font: 400 .95em/1 Bungee, sans-serif; border-radius: .35em; padding: .6em; background: var(--glaze-2); }
+.gcard.good footer { background: #bfe6cf; color: #0c5237; } .gcard.bad footer { background: #f6c6b4; color: #7d2408; }
