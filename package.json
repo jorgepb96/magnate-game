@@ -2,6 +2,7 @@
   "name": "magnate",
   "version": "0.1.0",
   "private": true,
+  "license": "MIT",
   "description": "MAGNATE: juego de compraventa de propiedades para la tele, con el móvil como mando",
   "type": "module",
   "engines": {

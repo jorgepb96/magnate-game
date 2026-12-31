@@ -75,3 +75,7 @@ npm run partida   # partidas completas por red: comprueba 154 casos
 - [Plan para Android TV](docs/ANDROID_TV.md)
 
 MAGNATE no está afiliado a Hasbro ni usa la marca, los nombres, los textos ni el arte de Monopoly. Las fuentes Bungee y Sofia Sans tienen licencia OFL; three.js, MIT.
+
+## Licencia
+
+Código bajo licencia [MIT](LICENSE).
