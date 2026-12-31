@@ -51,7 +51,7 @@ export async function createScene(host, { low = false } = {}) {
   renderer.toneMapping = THREE.NeutralToneMapping;
   renderer.toneMappingExposure = 1;
   renderer.shadowMap.enabled = true;
-  renderer.shadowMap.type = THREE.PCFShadowMap;
+  renderer.shadowMap.type = low ? THREE.BasicShadowMap : THREE.PCFShadowMap;
   host.append(renderer.domElement);
   const scene = new THREE.Scene();
   scene.background = new THREE.Color('#1D110B');
@@ -60,7 +60,7 @@ export async function createScene(host, { low = false } = {}) {
   const texOf = (c) => { const t = new THREE.CanvasTexture(c); t.colorSpace = THREE.SRGBColorSpace; t.anisotropy = aniso; return t; };
 
   // ---------- luz: lámpara cálida sobre la mesa y reflejos de estudio ----------
-  {
+  if (!low) {
     const env = new THREE.Scene(); env.background = new THREE.Color('#3A3028');
     const panel = (x, y, z, w, h, color, k) => {
       const m = new THREE.Mesh(new THREE.PlaneGeometry(w, h), new THREE.MeshBasicMaterial({ color: new THREE.Color(color).multiplyScalar(k), side: THREE.DoubleSide }));
@@ -74,9 +74,10 @@ export async function createScene(host, { low = false } = {}) {
   lamp.position.set(-9, 21, 9); lamp.target.position.set(0, 0, 0.5);
   lamp.castShadow = true; lamp.shadow.mapSize.set(low ? 1024 : 4096, low ? 1024 : 4096);
   lamp.shadow.camera.near = 8; lamp.shadow.camera.far = 40; lamp.shadow.bias = -0.0004; lamp.shadow.normalBias = 0.02; lamp.shadow.radius = 5;
-  scene.add(lamp, lamp.target, new THREE.HemisphereLight('#DCE6FF', '#4A2C1A', 0.55));
+  scene.add(lamp, lamp.target, new THREE.HemisphereLight('#DCE6FF', '#4A2C1A', low ? 1.5 : 0.55));
 
-  const std = (color, o = {}) => new THREE.MeshStandardMaterial({ color, roughness: 0.45, ...o });
+  // Reflejos y sombras suaves cuestan 100 ms por imagen en la gráfica de una tele (Mali-G52); sin ellos, 35
+  const std = (color, { roughness = 0.45, metalness = 0, ...o } = {}) => (low ? new THREE.MeshLambertMaterial({ color, ...o }) : new THREE.MeshStandardMaterial({ color, roughness, metalness, ...o }));
   const BRASS = std('#D9A441', { metalness: 1, roughness: 0.28 });
   const mesh = (geo, mat, x = 0, y = 0, z = 0, parent = null) => {
     const m = new THREE.Mesh(geo, mat); m.position.set(x, y, z); m.castShadow = true; m.receiveShadow = true;

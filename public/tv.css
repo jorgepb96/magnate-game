@@ -93,6 +93,7 @@ nav { display: flex; gap: 22px; }
 @media (prefers-reduced-motion: reduce) { .pop .gcard.bad, .clock.hurry, .seat.hit, .seat.win { animation: none; } }
 .join .help { font-size: 25px; margin-top: 16px; color: var(--muted); }
 #menu { background: rgba(11, 28, 66, .96); }
+#menu nav.grid { display: grid; grid-template-columns: 1fr 1fr; gap: 26px 30px; max-height: 860px; } #menu nav.grid button:first-child { grid-column: 1 / -1; } #stage #menu nav.many button { font-size: 28px; padding: 9px 24px 11px; } #menu nav.many { gap: 16px 26px; }
 
 .qr { width: 330px; height: 330px; border-radius: 18px; flex: none; display: block; }
 .rulepage.back > div { display: flex; gap: 48px; align-items: center; }

@@ -288,7 +288,22 @@ function lobby(room) {
 function pick(b) { document.querySelectorAll('#stage .cur').forEach((x) => x.classList.remove('cur')); b.classList.add('cur'); b.focus(); }
 function buttons(nav, items) {
   nav.replaceChildren(...items.map(([label, fn]) => { const b = document.createElement('button'); b.textContent = label; b.onclick = () => { pick(b); fn(b); }; b.onpointerenter = () => pick(b); return b; }));
+  // Con muchas opciones, dos columnas: así caben todas a la vez
+  nav.classList.toggle('grid', nav.id === 'menunav' && items.length > 6); nav.classList.toggle('many', items.length > 15);
   pick(nav.firstChild);
+}
+// La opción más próxima en la dirección de la flecha; al llegar al borde, la siguiente o la anterior
+function toward(list, from, k) {
+  const at = (b) => { const r = b.getBoundingClientRect(); return [r.left + r.width / 2, r.top + r.height / 2]; };
+  const [x, y] = at(from); const flat = k === 'Left' || k === 'Right'; const sign = k === 'Right' || k === 'Down' ? 1 : -1;
+  let best = null; let least = Infinity;
+  for (const b of list) {
+    if (b === from) continue;
+    const [bx, by] = at(b); const ahead = (flat ? bx - x : by - y) * sign; const aside = Math.abs(flat ? by - y : bx - x);
+    if (ahead < 2 || (flat && aside > from.offsetHeight / 3)) continue;
+    const far = ahead * 3 + aside; if (far < least - 1) { least = far; best = b; }
+  }
+  return best ?? list[(list.indexOf(from) + sign + list.length) % list.length];
 }
 const enter = (c) => { stopAuto(); if (!history.state) history.pushState({ magnate: 1 }, ''); sound.unlock(); $('intro').hidden = true; code = c; net.send({ t: 'tv', code: c ?? undefined }); };
 const fresh = () => { queue.length = 0; shown = null; voice.stop(); store.set('magnate-tv', null); $('menu').hidden = true; enter(null); };
@@ -304,7 +319,7 @@ function mainMenu() {
   $('menu').hidden = false; $('menutitle').textContent = 'Pausa';
   buttons($('menunav'), [
     ['Seguir jugando', closeMenu], ['Normas', () => { closeMenu(); rules(0); }], ['Sonido y voz', soundMenu],
-    ['Pantalla completa', () => { if (document.fullscreenElement) document.exitFullscreen(); else document.documentElement.requestFullscreen?.(); closeMenu(); }],
+    ...(/MagnateTV/.test(navigator.userAgent) ? [] : [['Pantalla completa', () => { if (document.fullscreenElement) document.exitFullscreen(); else document.documentElement.requestFullscreen?.(); closeMenu(); }]]),
     ['QR para volver a entrar', () => { closeMenu(); backHelp(); }], ['Tamaño de la imagen', sizeMenu], ...(low ? [] : [['Enviar a la tele', () => { closeMenu(); castHelp(); }]]), ['Abrir otra sala', fresh], ['Gestionar salas', askRooms], [`Cerrar la sala ${code}`, () => confirmClose(code, mainMenu)],
   ]);
 }
@@ -391,8 +406,7 @@ addEventListener('keydown', (e) => {
   if (k === 'Back') { backAt = performance.now(); return e.repeat ? undefined : back(); }
   if (k === 'Enter') { if (e.repeat) return undefined; return nav ? (nav.querySelector('.cur') ?? nav.firstChild)?.click() : menu(); }
   if (!nav?.children.length) return undefined;
-  const b = [...nav.children]; const d = k === 'Right' || k === 'Down' ? 1 : -1;
-  return pick(b[(b.indexOf(nav.querySelector('.cur')) + d + b.length) % b.length]);
+  return pick(toward([...nav.children], nav.querySelector('.cur') ?? nav.firstChild, k));
 });
 // En muchos navegadores Atrás no llega como tecla, sino que abandona la página
 addEventListener('popstate', () => {

@@ -8,3 +8,4 @@ docs
 *.md
 .DS_Store
 .env
+android-tv

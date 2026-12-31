@@ -50,6 +50,10 @@ El ordenador hace el trabajo gráfico y tiene que seguir encendido. Para que un 
 
 No hay un botón de Chromecast propio porque los navegadores lo reservan a páginas HTTPS, y Safari solo envía por AirPlay vídeos, no páginas.
 
+### Con la app para Android TV o Google TV
+
+`./android-tv/compilar.sh http://IP-DEL-SERVIDOR:PUERTO` crea una app instalable que abre el juego sin navegador ni Mac. Los pasos están en [docs/ANDROID_TV.md](docs/ANDROID_TV.md).
+
 ### Si alguien se desconecta
 
 - **Con el mismo móvil:** vuelve a su sitio solo, al desbloquearlo o abrir el juego de nuevo.
@@ -93,7 +97,7 @@ npm run partida   # partidas completas por red: comprueba 154 casos
 | `test-support/scenes.js` | Salas preparadas en estados difíciles para revisar el diseño |
 
 - [Reglas aplicadas](docs/REGLAS.md)
-- [Plan para Android TV](docs/ANDROID_TV.md)
+- [App para Android TV y Google TV](docs/ANDROID_TV.md)
 
 MAGNATE no está afiliado a Hasbro ni usa la marca, los nombres, los textos ni el arte de Monopoly. Las fuentes Bungee y Sofia Sans tienen licencia OFL; three.js, MIT.
 
