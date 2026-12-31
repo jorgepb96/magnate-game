@@ -13,7 +13,8 @@ export const SECTIONS = [
     `Tira, avanza y resuelve la casilla. Al pasar por la Salida cobras ${m(RULES.salary)}.`,
     'Si sacas dobles, repites. Al tercer doble seguido vas a la cárcel.',
     'Antes de terminar puedes edificar, hipotecar y negociar. También fuera de tu turno, salvo mientras se resuelve una jugada.',
-    'Quien creó la sala puede activar que el turno pase solo a los 3, 5 o 10 segundos.'] },
+    'Quien creó la sala puede activar que el turno pase solo a los 3, 5 o 10 segundos.',
+    'Si alguien se desconecta, la partida le espera. También se puede seguir saltando sus turnos: conserva todo y vuelve cuando quiera.'] },
   { icon: 'casa', title: 'Comprar y pujar', items: [
     'Si caes en una propiedad libre, puedes comprarla por su precio.',
     `Si no la quieres, sale a subasta desde ${m(RULES.minBid)}. Puja cualquiera, también tú.`,

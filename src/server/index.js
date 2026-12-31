@@ -1,6 +1,7 @@
 import http from 'node:http';
 import { createReadStream } from 'node:fs';
-import { stat } from 'node:fs/promises';
+import { readFile, readdir, stat } from 'node:fs/promises';
+import { createHash } from 'node:crypto';
 import path from 'node:path';
 import { fileURLToPath } from 'node:url';
 import QRCode from 'qrcode';
@@ -46,6 +47,11 @@ export async function startServer({
   const note = (what, req) => { if (!quiet) console.log(`${new Date().toISOString().slice(11, 19)} ${what} · ${device(req)} · ${String(req.headers.host ?? '').replace(/[^\w.:[\]-]/g, '').slice(0, 60)}`); };
   const rooms = new Rooms({ dataDir, ...opts });
   await rooms.load();
+
+  // Huella de lo que ejecutan las pantallas: tras una actualización, se recargan solas al reconectar
+  const hash = createHash('sha1');
+  for (const dir of ['public', 'src/engine']) for (const f of (await readdir(path.join(ROOT, dir))).sort()) hash.update(await readFile(path.join(ROOT, dir, f)));
+  const version = hash.digest('hex').slice(0, 10);
 
   const server = http.createServer(async (req, res) => {
     const send = (code, body, type = 'text/plain; charset=utf-8', extra = {}) => {
@@ -93,6 +99,7 @@ export async function startServer({
       sendRaw: (s) => ws.readyState === 1 && ws.send(s),
       send: (o) => conn.sendRaw(JSON.stringify(o)),
     };
+    conn.send({ t: 'hello', v: version });
     let budget = burst;
     ws.alive = true;
     ws.refill = () => { budget = burst; };
@@ -105,7 +112,8 @@ export async function startServer({
       try { m = JSON.parse(data); } catch { return; }
       if (!m || typeof m !== 'object') return;
       try {
-        if (m.t === 'tv') rooms.attach(conn, m.code ? rooms.get(m.code) : rooms.create());
+        if (m.t === 'ping') conn.send({ t: 'pong' });
+        else if (m.t === 'tv') rooms.attach(conn, m.code ? rooms.get(m.code) : rooms.create());
         else if (m.t === 'peek') conn.send({ t: 'peek', room: rooms.view(rooms.get(m.code)) });
         else if (m.t === 'join') conn.send({ t: 'joined', ...rooms.join(conn, m) });
         else if (m.t === 'rooms') conn.send({ t: 'rooms', list: rooms.list() });

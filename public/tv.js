@@ -101,7 +101,25 @@ const side = (g, id, s) => `<div class="half"><b>${esc(P(g, id).name)} da</b><ul
 let toldKey = '';
 const tellOnce = (key, kind, text, p) => { if (toldKey === key) return; toldKey = key; tell(kind, text, p); };
 
+// Quien falta y tiene la partida parada, pasados unos segundos: bloquear el móvil un momento no cuenta
+let awayTimer;
+function absent(room) {
+  clearTimeout(awayTimer); const g = room.game;
+  if (['auction', 'claim', 'over'].includes(g.phase)) return null;
+  const p = waitingOn(g).map((id) => room.players.find((x) => x.id === id)).find((x) => x && !x.online);
+  if (!p) return null;
+  const left = 15000 - p.awayMs - (performance.now() - room.at);
+  if (left > 0) { awayTimer = setTimeout(() => { if (shown === room && !running) showPhase(room); }, left + 50); return null; }
+  return p;
+}
+const backUrl = () => `${joinUrl}/?sala=${code}`;
+const qr = () => (isLocal(joinUrl) ? '' : `<img class="qr" src="/qr.svg?t=${encodeURIComponent(backUrl())}" alt="Código QR para volver">`);
 function showPhase(room) {
+  const lost = absent(room);
+  if (lost) {
+    tellOnce(`away${room.game.turn.n}${lost.id}`, 'plays', `${lost.name} se ha desconectado. La partida le espera.`);
+    return panel(`${qr()}<div class="side"><h2>Falta ${esc(lost.name)}</h2><p>Su dinero y sus propiedades están a salvo. Para volver, escanea el código o abre el juego en el móvil. Sala <b>${room.code}</b>.</p></div>`);
+  }
   const g = room.game; const t = g.tasks[0]; const who = t?.p && P(g, t.p); const name = who && esc(who.name);
   if (g.phase === 'over') {
     const won = prizes(g);
@@ -246,7 +264,7 @@ async function pump() {
   running = false;
 }
 function render(room) {
-  shown = room; const g = room.game;
+  room.at ??= performance.now(); shown = room; const g = room.game;
   scene.sync(g, room.players); scene.setOrbit(!g); scene.home();
   $('lobby').hidden = !!g; $('bar').hidden = !g; $('panel').hidden = !g;
   if (!g) { $('left').innerHTML = $('right').innerHTML = ''; panel(''); return lobby(room); }
@@ -287,7 +305,7 @@ function mainMenu() {
   buttons($('menunav'), [
     ['Seguir jugando', closeMenu], ['Normas', () => { closeMenu(); rules(0); }], ['Sonido y voz', soundMenu],
     ['Pantalla completa', () => { if (document.fullscreenElement) document.exitFullscreen(); else document.documentElement.requestFullscreen?.(); closeMenu(); }],
-    ['Tamaño de la imagen', sizeMenu], ...(low ? [] : [['Enviar a la tele', () => { closeMenu(); castHelp(); }]]), ['Abrir otra sala', fresh], ['Gestionar salas', askRooms], [`Cerrar la sala ${code}`, () => confirmClose(code, mainMenu)],
+    ['QR para volver a entrar', () => { closeMenu(); backHelp(); }], ['Tamaño de la imagen', sizeMenu], ...(low ? [] : [['Enviar a la tele', () => { closeMenu(); castHelp(); }]]), ['Abrir otra sala', fresh], ['Gestionar salas', askRooms], [`Cerrar la sala ${code}`, () => confirmClose(code, mainMenu)],
   ]);
 }
 function sizeMenu() {
@@ -351,6 +369,11 @@ function castHelp() {
     <li>El ordenador o el iPad tiene que seguir encendido, enchufado y en el mismo wifi que la tele.</li></ul><nav id="rulenav"></nav></div>`;
   buttons($('rulenav'), [['Pantalla completa', () => { document.documentElement.requestFullscreen?.(); closeRules(); }], ['Cerrar', closeRules]]);
 }
+function backHelp() {
+  $('rules').hidden = false;
+  $('rules').innerHTML = `<div class="rulepage back"><header>${icon('lista')}<h2>Volver a la partida</h2><span>Sala ${esc(code)}</span></header><div>${qr()}<ul><li>Escanea el código o abre el juego en el mismo móvil: vuelves a tu sitio directamente.</li><li>Con otro móvil, escanea el código y pulsa «Soy…» con tu nombre.</li><li>Si tu nombre no sale todavía, espera unos segundos.</li></ul></div><nav id="rulenav"></nav></div>`;
+  buttons($('rulenav'), [['Cerrar', closeRules]]);
+}
 function turnPage(d) { play('card'); rules(page + d); pick($('rulenav').children[d > 0 ? 2 : 0]); }
 function closeRules() { $('rules').hidden = true; if (!$('intro').hidden) pick($('start').firstChild); }
 // Cada tele nombra a su manera las teclas del mando; las más viejas solo dan el código
@@ -410,7 +433,7 @@ async function boot() {
       first = false; if (params.has('sala')) enter(code); else { intro(); startAuto(); }
     },
     onMessage: (m) => {
-      if (m.t === 'room') { code = m.room.code; if (JSON.stringify(m.room.sound) !== JSON.stringify(prefs)) { prefs = m.room.sound; applyAudio(); } store.set('magnate-tv', code); queue.push({ ...m, at: performance.now() }); pump(); } else if (m.t === 'rooms') { if (wantRooms) roomsMenu(m.list); } else if (m.t === 'closed') { if (m.code === code) roomClosed(m); } else if (m.t === 'error' && m.re === 'close') { $('menutitle').textContent = m.msg; } else if (m.t === 'error' && m.re === 'tv') { code = null; store.set('magnate-tv', null); $('intro').hidden = false; intro(); $('hello').textContent = m.msg; startAuto(); } else if (m.t === 'screen') setZoom(m.d);
+      if (m.t === 'room') { code = m.room.code; if (JSON.stringify(m.room.sound) !== JSON.stringify(prefs)) { prefs = m.room.sound; applyAudio(); } store.set('magnate-tv', code); m.room.at = performance.now(); queue.push({ ...m, at: m.room.at }); pump(); } else if (m.t === 'rooms') { if (wantRooms) roomsMenu(m.list); } else if (m.t === 'closed') { if (m.code === code) roomClosed(m); } else if (m.t === 'error' && m.re === 'close') { $('menutitle').textContent = m.msg; } else if (m.t === 'error' && m.re === 'tv') { code = null; store.set('magnate-tv', null); $('intro').hidden = false; intro(); $('hello').textContent = m.msg; startAuto(); } else if (m.t === 'screen') setZoom(m.d);
     },
   });
 }

@@ -4,8 +4,10 @@ import { mkdir, readFile, readdir, rename, rm, writeFile } from 'node:fs/promise
 import path from 'node:path';
 import { FIGURES, RULES } from '../engine/board.js';
 import { apply, createGame, GameError, publicView, timerKey } from '../engine/engine.js';
+import { waitingOn } from '../engine/rules.js';
 import { totalMs } from '../engine/timing.js';
 
+export const AWAY = { skip: 15e3, host: 60e3 }; // cuánto se espera antes de seguir sin alguien o de prestar el mando de la sala
 const LETTERS = 'BCDFGHJKLMNPQRSTVWXZ'; // sin vocales: ni confusiones ni palabras
 const fair = () => randomInt(2 ** 32) / 2 ** 32;
 export const SOUND = { sfx: true, voice: true, cards: true, dice: true, plays: true };
@@ -33,7 +35,8 @@ export class Rooms {
       if (!/^[A-Z]{4}\.json$/.test(f)) continue;
       try {
         const saved = JSON.parse(await readFile(path.join(this.dataDir, f), 'utf8'));
-        const room = { sound: { ...SOUND }, autoEnd: 0, ...saved, sockets: new Set() };
+        const room = { sound: { ...SOUND }, autoEnd: 0, ...saved, sockets: new Set(), skip: new Set(), gone: {} };
+        for (const p of room.players) room.gone[p.id] = Date.now();
         this.rooms.set(room.code, room);
         this.arm(room);
       } catch (e) { console.error(`No se pudo recuperar la sala ${f}:`, e.message); }
@@ -94,7 +97,7 @@ export class Rooms {
     if (this.rooms.size >= this.maxRooms) bad('Hay demasiadas salas abiertas en este servidor.');
     let code;
     do code = Array.from({ length: 4 }, () => LETTERS[randomInt(LETTERS.length)]).join(''); while (this.rooms.has(code));
-    const room = { code, players: [], host: null, limit: 0, autoEnd: 0, sound: { ...SOUND }, game: null, endsAt: null, sockets: new Set() };
+    const room = { code, players: [], host: null, limit: 0, autoEnd: 0, sound: { ...SOUND }, game: null, endsAt: null, sockets: new Set(), skip: new Set(), gone: {} };
     this.rooms.set(code, room);
     this.save(room);
     return room;
@@ -103,16 +106,28 @@ export class Rooms {
 
   online(room, id) { return [...room.sockets].some((c) => c.pid === id); }
 
+  awayMs(room, id) { return this.online(room, id) ? 0 : Date.now() - (room.gone[id] ?? 0); }
+  // Si quien creó la sala no está, su papel lo hace otra persona hasta que vuelva
+  hostOf(room) {
+    if (!room.host || this.awayMs(room, room.host) < AWAY.host) return room.host;
+    return room.players.find((p) => this.online(room, p.id) && !room.game?.players.find((x) => x.id === p.id)?.bankrupt)?.id ?? room.host;
+  }
+
   attach(conn, room, pid = null) {
     if (conn.room && conn.room !== room) this.detach(conn);
     Object.assign(conn, { room, pid });
     room.sockets.add(conn);
+    if (pid) { room.skip.delete(pid); delete room.gone[pid]; }
     this.broadcast(room);
   }
   detach(conn) {
-    const { room } = conn;
+    const { room, pid } = conn;
     if (!room) return;
     room.sockets.delete(conn);
+    if (pid && !this.online(room, pid)) {
+      room.gone[pid] = Date.now();
+      if (pid === room.host) setTimeout(() => this.rooms.get(room.code) === room && this.broadcast(room), AWAY.host + 100).unref();
+    }
     room.leftAt = Date.now();
     conn.room = null;
     this.broadcast(room);
@@ -152,14 +167,14 @@ export class Rooms {
     const { room, pid } = conn;
     if (!room) bad('No estás en ninguna sala.');
     if (a.type === 'sound') { // desde la propia tele o el móvil de quien creó la sala
-      if (pid && pid !== room.host) bad('Eso lo decide quien creó la sala.');
+      if (pid && pid !== this.hostOf(room)) bad('Eso lo decide quien creó la sala.');
       if (!Object.hasOwn(SOUND, a.key) || typeof a.on !== 'boolean') bad('Ajuste no válido.');
       room.sound = { ...room.sound, [a.key]: a.on };
       this.save(room);
       return this.broadcast(room);
     }
     if (!pid) bad('No estás en ninguna sala.');
-    const host = () => room.host === pid || bad('Eso lo decide quien creó la sala.');
+    const host = () => this.hostOf(room) === pid || bad('Eso lo decide quien creó la sala.');
     if (a.type === 'autoEnd') { // también a media partida
       host();
       if (!AUTO_END.includes(a.seconds)) bad('Tiempo no válido.');
@@ -181,7 +196,12 @@ export class Rooms {
       room.endsAt = room.limit ? Date.now() + room.limit * this.minuteMs : null;
       this.arm(room);
     } else if (a.type === 'again' && room.game?.phase === 'over') { host(); room.game = null; room.endsAt = null; this.arm(room); }
-    else if (a.type === 'kick' && room.game) {
+    else if (a.type === 'skip' && room.game) {
+      host();
+      if (!room.players.some((p) => p.id === a.id) || this.awayMs(room, a.id) < AWAY.skip) bad('Dale unos segundos para volver.');
+      room.skip.add(a.id);
+      return this.follow(room);
+    } else if (a.type === 'kick' && room.game) {
       host();
       if (this.online(room, a.id)) bad('Solo puedes retirar a quien se ha desconectado.');
       return this.act(room, a.id, { type: 'resign' });
@@ -204,9 +224,27 @@ export class Rooms {
     const { state, events } = apply(room.game, pid, action, this.rng);
     room.game = state;
     if (pid === state.turn.p) room.moves = (room.moves ?? 0) + 1; // si hace algo, su cuenta empieza de nuevo
+    this.publish(room, events);
+  }
+  publish(room, events) {
+    events.push(...this.skipAbsent(room));
     this.arm(room, this.animate ? totalMs(events) : 0);
     this.save(room);
     this.broadcast(room, events);
+  }
+  follow(room) { this.publish(room, []); }
+  // Juega lo mínimo por quienes no están, solo si alguien pidió seguir sin ellos
+  skipAbsent(room) {
+    const out = [];
+    for (let k = 0; k < 12 && room.skip.size; k++) {
+      const g = room.game;
+      if (['auction', 'claim', 'over', 'debt'].includes(g.phase)) break;
+      const p = waitingOn(g).find((id) => room.skip.has(id));
+      if (!p) break;
+      const { state, events } = apply(g, null, { type: 'skip', p }, this.rng);
+      room.game = state; out.push(...events);
+    }
+    return out;
   }
 
   // Un solo temporizador de decisión por sala; se rearma cuando cambia timerKey
@@ -231,8 +269,8 @@ export class Rooms {
 
   view(room) {
     return {
-      code: room.code, host: room.host, limit: room.limit, autoEnd: room.autoEnd, sound: room.sound,
-      players: room.players.map((p) => ({ id: p.id, name: p.name, figure: p.figure, online: this.online(room, p.id) })),
+      code: room.code, host: this.hostOf(room), owner: room.host, limit: room.limit, autoEnd: room.autoEnd, sound: room.sound,
+      players: room.players.map((p) => ({ id: p.id, name: p.name, figure: p.figure, online: this.online(room, p.id), awayMs: this.awayMs(room, p.id), skip: room.skip.has(p.id) })),
       tv: [...room.sockets].some((c) => !c.pid),
       game: room.game && publicView(room.game),
       // Tiempo restante, no hora: los relojes de tele y móvil no tienen por qué coincidir

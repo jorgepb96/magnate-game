@@ -58,6 +58,7 @@ Se entra por la casilla, por una carta o por tres dobles. Se sale pagando 50 €
 
 - La renta se cobra sola; en la mesa hay que reclamarla antes de la siguiente tirada.
 - La subasta se cierra tras 15 segundos sin pujas nuevas. Tele y móvil comparan cada puja con el precio original.
+- Si alguien se desconecta, la partida le espera. Quien creó la sala puede seguir sin esperarle: se saltan sus turnos sin tirar, no compra (la propiedad sale a subasta), acepta las cartas y mantiene las hipotecas que reciba. No se le vende nada; si tiene una deuda que no cubre, hay que esperar. Al volver, juega con normalidad.
 - El turno termina a mano. Quien creó la sala puede activar que pase solo a los 3, 5 o 10 segundos de no hacer nada; la cuenta solo corre cuando ya no queda nada obligatorio por decidir.
 - Se puede edificar, hipotecar o negociar fuera del turno, salvo mientras se resuelve una jugada.
 - «La banca va justa» significa que tras la compra quedarían menos de 4 unidades y los demás podrían querer más.

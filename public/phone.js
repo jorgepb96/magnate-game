@@ -20,7 +20,7 @@ const net = socket({
   onMessage(m) {
     if (m.t === 'room') return receive(m);
     busy = false;
-    if (m.t === 'joined') { seat = { code: m.code, id: m.id, secret: m.secret }; store.set(KEY, seat); } else if (m.t === 'peek') { ui.peek = m.room; ui.figure = null; } else if (m.t === 'left') { forget(); } else if (m.t === 'closed') { ui.code = ''; seat = null; room = null; ui.peek = null; pending = null; animating = false; clearTimeout(timer); store.set(KEY, null); toast(m.msg); } else if (m.t === 'error') {
+    if (m.t === 'joined') { seat = { code: m.code, id: m.id, secret: m.secret }; store.set(KEY, seat); } else if (m.t === 'peek') { if (ui.peek?.code !== m.room.code || m.room.players.some((p) => p.figure === ui.figure)) ui.figure = null; ui.peek = m.room; } else if (m.t === 'left') { forget(); } else if (m.t === 'closed') { ui.code = ''; seat = null; room = null; ui.peek = null; pending = null; animating = false; clearTimeout(timer); store.set(KEY, null); toast(m.msg); } else if (m.t === 'error') {
       if (m.re === 'join' && seat && !room) forget();
       if (m.re === 'join' && ui.code) net.send({ t: 'peek', code: ui.code });
       if (!(m.re === 'act' && ending && room?.game?.turn.p !== seat?.id)) toast(m.msg); // el turno ya había pasado solo
@@ -44,11 +44,16 @@ function settle() {
   deadline = room.timerMs === null ? null : pending.at + room.timerMs;
   const g = room.game;
   if (g && was !== null && me().cash !== was) { const d = me().cash - was; ui.delta = { d, at: performance.now() }; setTimeout(render, 2100); buzz(d > 0 ? [35, 40, 35] : 90); }
+  clearTimeout(awayTimer); const soon = room.players.filter((p) => !p.online && p.awayMs < 15000).map((p) => 15100 - p.awayMs);
+  if (soon.length) awayTimer = setTimeout(render, Math.min(...soon));
   if (!g) Object.assign(ui, { tab: 'play', sheet: null, trade: null, who: null, deed: null });
   if (g && mine() && !before) { buzz([120, 60, 120]); if (g.phase !== 'manage') ui.tab = 'play'; }
   if (ui.sheet !== null && g) ui.plan = Object.fromEntries(Object.entries(ui.plan).filter(([i]) => g.props[i].owner === seat.id));
   render();
 }
+let awayTimer; const awayFor = (id) => { const p = room.players.find((x) => x.id === id); return !p || p.online ? 0 : p.awayMs + performance.now() - pending.at; };
+// Si la partida ya ha empezado, la lista de sitios libres se actualiza sola
+setInterval(() => { if (!seat && ui.peek?.game && !document.hidden) net.send({ t: 'peek', code: ui.peek.code }); }, 3000);
 const buzz = (p) => { if (navigator.userActivation?.hasBeenActive) navigator.vibrate?.(p); };
 const mine = () => !!(room?.game && seat && R.waitingOn(room.game).includes(seat.id));
 let ending = false;
@@ -101,7 +106,9 @@ function playTab() {
   else if (!mine()) {
     const names = R.waitingOn(g).map((id) => esc(P(id).name));
     const what = { order: 'por tirar', roll: 'va a tirar', buy: 'decide si compra', auction: 'puede pujar', card: 'lee su carta', debt: 'reúne dinero', manage: 'termina su turno', claim: 'decide si edifica', place: 'elige calle', transfer: 'decide sobre una hipoteca' }[g.phase];
+    const gone = names.length === 1 && R.waitingOn(g)[0]; const lost = gone && awayFor(gone) >= 15000;
     if (g.phase === 'auction') top = auction(g, t, m);
+    else if (lost) top = hero(`${names[0]} se ha desconectado`, `La partida le espera y no pierde nada. Para volver, basta con abrir el juego o escanear el QR de la tele.${g.phase === 'debt' ? ' Tiene una deuda, así que hay que esperar.' : ''}`, stack(room.host === m.id && g.phase !== 'debt' ? btn('Seguir sin esperarle<small>Se saltan sus turnos hasta que vuelva. Conserva todo.</small>', { do: 'skip', id: gone }) : '', buildBtn));
     else top = hero(names.length > 1 ? 'Esperando a varios' : `Le toca a ${names[0]}`, names.length > 1 ? names.join(', ') : `${names[0]} ${what}. Mientras, puedes negociar.`, buildBtn ? stack(buildBtn) : '');
   } else if (g.phase === 'order') top = hero('¿Quién empieza?', 'Sale quien saque más.', stack(rollBtn('Tirar')));
   else if (g.phase === 'roll' && m.inJail) {
@@ -211,7 +218,7 @@ function tableTab() {
   const g = room.game; const m = me(); const free = Object.values(g.props).filter((p) => !p.owner).length;
   const players = () => `<p class="mute">Toca a alguien para ver sus propiedades.</p><section class="group">${g.players.map((p) => {
     const on = room.players.find((x) => x.id === p.id)?.online; const out = !on && !p.bankrupt && room.host === m.id && g.phase !== 'over';
-    return `<button class="line ${p.bankrupt ? 'off' : ''}" style="--c:${p.color}" data-do="see" data-id="${p.id}" ${p.bankrupt ? 'disabled' : ''}>${figureSvg(p.figure)}<span>${esc(p.name)}${p.id === m.id ? ' (tú)' : ''}<br><small class="mute">${p.bankrupt ? 'Fuera de la partida' : `${on ? '' : 'Sin conexión · '}${p.inJail ? 'En la cárcel' : BOARD[p.pos].name} · ${R.ownedBy(g, p.id).length} propiedades`}</small></span><span class="r">${p.bankrupt ? '' : money(p.cash)}</span></button>${out ? `<button class="line" data-do="${ui.confirm === p.id ? 'kick' : 'confirm'}" data-id="${p.id}" data-a="${p.id}"><u>${ui.confirm === p.id ? `Sí, retirar a ${esc(p.name)}` : `Retirar a ${esc(p.name)} de la partida`}</u></button>` : ''}`;
+    return `<button class="line ${p.bankrupt ? 'off' : ''}" style="--c:${p.color}" data-do="see" data-id="${p.id}" ${p.bankrupt ? 'disabled' : ''}>${figureSvg(p.figure)}<span>${esc(p.name)}${p.id === m.id ? ' (tú)' : ''}<br><small class="mute">${p.bankrupt ? 'Fuera de la partida' : `${on ? '' : `Sin conexión${room.players.find((x) => x.id === p.id)?.skip ? ', se saltan sus turnos' : ''} · `}${p.inJail ? 'En la cárcel' : BOARD[p.pos].name} · ${R.ownedBy(g, p.id).length} propiedades`}</small></span><span class="r">${p.bankrupt ? '' : money(p.cash)}</span></button>${out ? `<button class="line" data-do="${ui.confirm === p.id ? 'kick' : 'confirm'}" data-id="${p.id}" data-a="${p.id}"><u>${ui.confirm === p.id ? `Sí, retirar a ${esc(p.name)}: lo pierde todo` : `Retirar a ${esc(p.name)} de la partida`}</u></button>` : ''}`;
   }).join('')}</section><p style="margin-top:18px"><b>Banca:</b> ${g.bank.houses} casas, ${g.bank.hotels} hoteles y ${free} propiedades libres.</p>`;
   const streets = () => Object.entries(GROUP_CELLS).map(([k, cells]) => `<section class="group" style="--g:${GROUPS[k].color};--gi:${GROUPS[k].ink}"><header>${GROUPS[k].name}</header>${cells.map((i) => { const x = g.props[i]; return `<button class="line ${x.mortgaged ? 'off' : ''}" data-do="deed" data-id="${i}">${BOARD[i].name} ${pips(x.level)}${x.owner ? ownTag(P(x.owner)) : `<span class="r">Libre · ${money(BOARD[i].price)}</span>`}</button>`; }).join('')}</section>`).join('');
   const more = () => `<div class="stack">${btn('Consultar las normas', { do: 'rules' })}${turnBox()}${soundBox()}${screenBox()}${m.bankrupt || g.phase === 'over' ? '' : confirmBtn('Abandonar la partida', 'resign')}${closeBox()}</div>`;
@@ -226,7 +233,7 @@ function game() {
 }
 
 const rulesSheet = () => `<div class="sheet" data-do="norules"><div data-do="stay" role="dialog" aria-label="Normas"><header style="--g:var(--cobalt);--gi:#fff"><b>Normas</b><button data-do="norules">Cerrar</button></header>${SECTIONS.map((x) => `<details class="rule"><summary>${icon(x.icon)}${x.title}</summary><ul>${x.items.map((t) => `<li>${t}</li>`).join('')}</ul></details>`).join('')}</div></div>`;
-const closeBox = () => (room.host !== seat.id ? '' : ui.confirm === 'close' ? `<div class="stack"><p>Se cierra para todos y se borra la partida. ¿Seguro?</p>${btn('Sí, cerrar la sala', { do: 'closeroom' }, 'warn')}${btn('No', { do: 'noconfirm' })}</div>` : btn('Cerrar la sala', { do: 'confirm', a: 'close' }));
+const closeBox = () => (room.owner !== seat.id ? '' : ui.confirm === 'close' ? `<div class="stack"><p>Se cierra para todos y se borra la partida. ¿Seguro?</p>${btn('Sí, cerrar la sala', { do: 'closeroom' }, 'warn')}${btn('No', { do: 'noconfirm' })}</div>` : btn('Cerrar la sala', { do: 'confirm', a: 'close' }));
 const turnBox = () => (room.host !== seat.id ? (room.autoEnd ? `<p>El turno pasa solo a los ${room.autoEnd} segundos.</p>` : '') : `<h3>Pasar el turno solo</h3><div class="segs" style="color:var(--ink)">${[0, 3, 5, 10].map((n) => `<button data-do="autoend" data-n="${n}" aria-pressed="${room.autoEnd === n}">${n ? `${n} s` : 'No'}</button>`).join('')}</div><p>${room.autoEnd ? `Si quien juega no termina su turno en ${room.autoEnd} segundos, pasa al siguiente. Podrá seguir edificando y negociando.` : 'Cada jugador termina su turno a mano.'}</p>`);
 const screenBox = () => (room.host !== seat.id || !room.tv ? '' : `<h3>Tamaño de la imagen en la tele</h3><div class="segs" style="color:var(--ink)"><button data-do="screen" data-d="-5" aria-label="Más pequeña">−</button><button data-do="screen" data-d="0">Automático</button><button data-do="screen" data-d="5" aria-label="Más grande">+</button></div>`);
 const soundBox = () => (room.host !== seat.id ? '' : `<h3 style="margin-top:26px">Sonido en la tele</h3><section class="group">${[['sfx', 'Efectos de sonido'], ['voice', 'Narrador'], ['cards', 'Leer las cartas'], ['dice', 'Cantar las tiradas'], ['plays', 'Contar las jugadas']].map(([k, t]) => { const on = room.sound[k]; const off = !room.sound.voice && !['sfx', 'voice'].includes(k); return `<button class="line" role="switch" aria-checked="${on}" data-do="sound" data-key="${k}" ${off ? 'disabled' : ''}>${t}<span class="switch"></span></button>`; }).join('')}</section>`);
@@ -254,7 +261,7 @@ const DO = {
   figure(d) { ui.figure = d.id; },
   join() { if (!ui.name.trim()) return toast('Escribe tu nombre.'); if (!ui.figure) return toast('Elige una figura.'); store.set('magnate-name', ui.name.trim()); net.send({ t: 'join', code: ui.peek.code, name: ui.name, figure: ui.figure }); },
   claimseat(d) { net.send({ t: 'join', code: ui.peek.code, id: d.id, claim: true }); },
-  leave: () => lobby('leave'), start: () => lobby('start'), again: () => lobby('again'), remove: (d) => lobby('remove', { id: d.id }), kick(d) { ui.confirm = null; lobby('kick', { id: d.id }); }, limit: (d) => lobby('limit', { minutes: Number(d.m) }),
+  leave: () => lobby('leave'), start: () => lobby('start'), again: () => lobby('again'), remove: (d) => lobby('remove', { id: d.id }), skip: (d) => lobby('skip', { id: d.id }), kick(d) { ui.confirm = null; lobby('kick', { id: d.id }); }, limit: (d) => lobby('limit', { minutes: Number(d.m) }),
   tab(d) { ui.tab = d.tab; ui.confirm = null; scrollTo(0, 0); },
   sheet(d) { ui.sheet = d.id; ui.plan = {}; ui.part = null; }, deed(d) { ui.deed = d.id; }, close() { ui.sheet = null; ui.deed = null; ui.plan = {}; },
   who(d) { ui.who = d.id; }, part(d) { ui.part = d.id; }, side(d) { ui.side = d.id; }, sub(d) { ui.sub = d.id; ui.confirm = null; scrollTo(0, 0); }, see(d) { ui.tab = 'props'; ui.who = d.id; scrollTo(0, 0); }, deal(d) { ui.tab = 'trade'; DO.trade(d); },

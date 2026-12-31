@@ -58,3 +58,32 @@ test('el turno pasa solo únicamente si se activa, y las pantallas ajenas no se 
   assert.throws(() => rooms.lobby(b, { type: 'screen', d: 5 }), /creó/);
   rooms.lobby(a, { type: 'autoEnd', seconds: 0 }); await rooms.close();
 });
+
+test('quien se desconecta no pierde nada: se le espera, se le salta y vuelve', async () => {
+  const { rooms, dataDir } = await setup(); rooms.animate = false; const { room, a, b } = table(rooms, true); const { pid } = b; const me = room.players[1];
+  Object.assign(room.game, { order: null, phase: 'roll', tasks: [] }); Object.assign(room.game.turn, { p: pid, canRoll: true }); room.game.props[1].owner = pid;
+  rooms.detach(b); assert.equal(room.game.turn.p, pid, 'por sí sola, la partida espera');
+  assert.throws(() => rooms.lobby(a, { type: 'skip', id: pid }), /segundos/); assert.throws(() => rooms.lobby(a, { type: 'skip', id: 'nadie' }), /./);
+  room.gone[pid] -= 16e3; rooms.lobby(a, { type: 'skip', id: pid }); assert.equal(room.game.turn.p, a.pid);
+  Object.assign(room.game, { phase: 'manage' }); room.game.turn.canRoll = false; rooms.act(room, a.pid, { type: 'endTurn' });
+  assert.equal(room.game.turn.p, a.pid, 'se le sigue saltando sin volver a pedirlo');
+  const p = room.game.players.find((x) => x.id === pid); assert.equal(p.cash, 1500); assert.equal(p.bankrupt, false); assert.equal(room.game.props[1].owner, pid);
+  const again = conn(); rooms.join(again, { code: room.code, id: pid, secret: me.secret }); assert.equal(room.skip.size, 0);
+  Object.assign(room.game, { phase: 'manage' }); room.game.turn.canRoll = false; rooms.act(room, a.pid, { type: 'endTurn' }); assert.equal(room.game.turn.p, pid, 'al volver, le toca');
+  rooms.act(room, pid, { type: 'roll' });
+  rooms.detach(again); const other = conn(); rooms.join(other, { code: room.code, id: pid, claim: true }); assert.equal(rooms.online(room, pid), true, 'también desde otro móvil');
+  rooms.detach(a); assert.equal(rooms.view(room).host, a.pid); room.gone[a.pid] -= 61e3; assert.equal(rooms.view(room).host, pid, 'alguien releva a quien creó la sala');
+  assert.throws(() => rooms.closeRoom(other, room.code), /creó/); rooms.join(conn(), { code: room.code, id: a.pid, secret: room.players[0].secret }); assert.equal(rooms.view(room).host, a.pid);
+  await rooms.close(); const next = new Rooms({ dataDir }); await next.load(); assert.equal(next.view(next.get(room.code)).players.length, 2); await next.close();
+});
+test('seguir sin alguien resuelve cualquier decisión suya', async () => {
+  const { rooms } = await setup(); rooms.animate = false;
+  for (const [phase, task] of [['buy', { t: 'buy', prop: 1 }], ['card', { t: 'card', deck: 'azar', id: 'a5' }], ['transfer', { t: 'transfer', prop: 6 }], ['manage', null], ['order', null]]) {
+    const { room, a, b } = table(rooms, true); const { pid } = b; rooms.detach(b); room.gone[pid] = 0; const g = room.game;
+    if (phase === 'order') g.order = { pending: [pid], rolls: { [a.pid]: 1 } }; else { g.order = null; Object.assign(g.turn, { p: pid, canRoll: false }); }
+    g.phase = phase; g.tasks = task ? [{ ...task, p: pid }] : []; Object.assign(g.props[6], { owner: pid, mortgaged: true }); if (task?.t === 'card') g.decks.azar = g.decks.azar.filter((x) => x !== 'a5');
+    rooms.lobby(a, { type: 'skip', id: pid });
+    assert.ok(room.game.phase === 'auction' || room.game.turn.p === a.pid, `${phase} → ${room.game.phase}`); assert.equal(room.game.props[6].owner, pid);
+  }
+  await rooms.close();
+});

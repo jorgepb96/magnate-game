@@ -50,6 +50,14 @@ El ordenador hace el trabajo gráfico y tiene que seguir encendido. Para que un 
 
 No hay un botón de Chromecast propio porque los navegadores lo reservan a páginas HTTPS, y Safari solo envía por AirPlay vídeos, no páginas.
 
+### Si alguien se desconecta
+
+- **Con el mismo móvil:** vuelve a su sitio solo, al desbloquearlo o abrir el juego de nuevo.
+- **Con otro móvil:** escanea el QR (en la tele, «Menú → QR para volver a entrar») y pulsa «Soy…».
+- **Mientras tanto**, la partida espera. A los 15 segundos la tele enseña el QR y se puede elegir «Seguir sin esperarle»: se saltan sus turnos y conserva todo.
+- Si falta quien creó la sala, al minuto otra persona puede gestionarla hasta que vuelva. Cerrarla del todo sigue siendo cosa de quien la creó.
+- Tras actualizar el servidor, tele y móviles se recargan solos y siguen donde estaban.
+
 ### En la tele
 
 **Si la imagen no encaja o el mando no responde:** la mesa se abre sola a los 15 segundos y, desde ahí, todo se juega con los móviles. Quien creó la sala puede ajustar el tamaño desde su móvil, en «La mesa → Ajustes» o en la sala de espera. En la tele está en «Menú → Tamaño de la imagen», o con las teclas `+` y `-`. Si va a tirones, añade `?calidad=baja` a la dirección.

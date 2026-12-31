@@ -472,6 +472,18 @@ const SYSTEM = {
     need(['auction', 'claim', 'manage'].includes(s.phase), 'No hay nada que cerrar.');
     if (s.phase === 'auction') closeAuction(s); else if (s.phase === 'claim') closeClaim(s); else nextTurn(s);
   },
+  // Resuelve lo que espera a una persona ausente con lo que menos la compromete: no compra, no vende y no tira
+  skip(s, _, { p }, rng) {
+    if (s.phase === 'order') return ACTIONS.roll(s, p, {}, rng);
+    need((s.tasks[0]?.p ?? s.turn.p) === p, 'No le toca.');
+    if (s.phase === 'roll') { emit(s, 'note', {}, `${nameOf(s, p)} no está: se salta su turno.`); return nextTurn(s); }
+    if (s.phase === 'manage') return nextTurn(s);
+    if (s.phase === 'buy') return ACTIONS.decline(s, p);
+    if (s.phase === 'card') return ACTIONS.ack(s, p);
+    if (s.phase === 'transfer') return ACTIONS.transfer(s, p, { lift: false });
+    if (s.phase === 'place') return ACTIONS.place(s, p, { prop: placeable(s, p, s.tasks[0].unit, s.tasks[0].paid)[0] });
+    return fail('Tiene una deuda pendiente: hay que esperar a que vuelva.');
+  },
   timeUp(s) { s.timeUp = true; emit(s, 'note', {}, 'Se acabó el tiempo: este es el último turno.'); },
 };
 

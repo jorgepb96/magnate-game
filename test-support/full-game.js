@@ -32,7 +32,7 @@ class Client {
   async open() {
     this.ws = new WebSocket(`ws://127.0.0.1:${this.port}/ws`);
     this.ws.on('message', (d) => {
-      const raw = String(d); const m = JSON.parse(raw); m.raw = raw;
+      const raw = String(d); const m = JSON.parse(raw); m.raw = raw; if (m.t === 'hello') return;
       (m.t === 'room' ? this.rooms : this.other).push(m); this.waiting.splice(0).forEach((f) => f());
     });
     await new Promise((ok, ko) => { this.ws.once('open', ok); this.ws.once('error', ko); });

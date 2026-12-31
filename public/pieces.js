@@ -29,14 +29,28 @@ export const MOODS = { good: 'Buena suerte', bad: 'Mala suerte', neutral: 'En mo
 export const gcard = (deck, id) => `<div class="gcard ${cardMood(findCard(deck, id))}" style="--g:${deck === 'azar' ? '#E4572E' : '#17805A'}"><header>${icon(deck)}<b>${DECK_NAMES[deck]}</b></header><p>${findCard(deck, id).text}</p><footer>${MOODS[cardMood(findCard(deck, id))]}</footer></div>`;
 
 export function socket({ onOpen, onMessage, onStatus }) {
-  let ws; let delay = 500;
+  let ws; let delay = 500; let retry; let probe; let version;
   const api = { send: (o) => (ws?.readyState === 1 ? (ws.send(JSON.stringify(o)), true) : false) };
   const open = () => {
+    clearTimeout(retry); clearTimeout(probe);
+    if (ws) { ws.onopen = ws.onmessage = ws.onclose = null; ws.close(); }
     ws = new WebSocket(`${location.protocol === 'https:' ? 'wss' : 'ws'}://${location.host}/ws`);
     ws.onopen = () => { delay = 500; onStatus(true); onOpen(); };
-    ws.onmessage = (e) => onMessage(JSON.parse(e.data));
-    ws.onclose = () => { onStatus(false); setTimeout(open, delay); delay = Math.min(delay * 1.6, 5000); };
+    ws.onmessage = (e) => {
+      clearTimeout(probe); const m = JSON.parse(e.data);
+      if (m.t === 'pong') return undefined;
+      if (m.t === 'hello') { if (version && version !== m.v) location.reload(); version = m.v; return undefined; }
+      return onMessage(m);
+    };
+    ws.onclose = () => { onStatus(false); retry = setTimeout(open, delay); delay = Math.min(delay * 1.6, 5000); };
   };
+  // Al desbloquear el móvil la conexión puede parecer viva y no estarlo: se comprueba y, si no responde, se rehace
+  const wake = () => {
+    if (document.hidden) return;
+    if (ws.readyState > 1) { open(); return; }
+    clearTimeout(probe); api.send({ t: 'ping' }); probe = setTimeout(() => { onStatus(false); open(); }, 2500);
+  };
+  document.addEventListener('visibilitychange', wake); addEventListener('online', wake); addEventListener('pageshow', (e) => { if (e.persisted) wake(); });
   open();
   return api;
 }
